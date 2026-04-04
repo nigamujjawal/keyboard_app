@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.compose.runtime.mutableStateListOf
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 
 private const val TAG = "DeshKeyboard"
@@ -22,12 +23,20 @@ class DeshKeyboardService : InputMethodService() {
         override val viewModelStore = ViewModelStore()
     }
     private var composeView: ComposeView? = null
+    
+    // HeliBoard-style Input Logic Handler
+    private lateinit var inputLogicHandler: InputLogicHandler
+    private val currentSuggestions = mutableStateListOf<String>()
 
     override fun onCreate() {
         super.onCreate()
         lifecycleOwner.onCreate()
+        
+        inputLogicHandler = InputLogicHandler(this) { suggestions ->
+            currentSuggestions.clear()
+            currentSuggestions.addAll(suggestions)
+        }
 
-        // ✅ KEY FIX: window attach hone ke baad decorView pe set karo
         window.window?.decorView?.let { decorView ->
             decorView.setViewTreeLifecycleOwner(lifecycleOwner)
             decorView.setViewTreeViewModelStoreOwner(viewModelStoreOwner)
@@ -39,16 +48,13 @@ class DeshKeyboardService : InputMethodService() {
     override fun onCreateInputView(): View {
         lifecycleOwner.onResume()
 
-        // ✅ Har baar fresh set karo jab view bane
         window.window?.decorView?.let { decorView ->
             decorView.setViewTreeLifecycleOwner(lifecycleOwner)
             decorView.setViewTreeViewModelStoreOwner(viewModelStoreOwner)
             decorView.setViewTreeSavedStateRegistryOwner(lifecycleOwner)
-            Log.d(TAG, "✅ DecorView owners set in onCreateInputView")
         }
 
         composeView = ComposeView(this).apply {
-            // ✅ ComposeView pe bhi set karo (double safety)
             setViewTreeLifecycleOwner(lifecycleOwner)
             setViewTreeViewModelStoreOwner(viewModelStoreOwner)
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
@@ -59,10 +65,12 @@ class DeshKeyboardService : InputMethodService() {
 
             setContent {
                 DeshKeyboardUIScreen(
-                    onKeyPress = { key: String -> handleKeyPress(key) },
-                    onDelete = { handleDelete() },
-                    onSpace = { handleSpace() },
-                    onEnter = { handleEnter() }
+                    onKeyPress = { key: String -> inputLogicHandler.handleText(key) },
+                    onDelete = { inputLogicHandler.handleDelete() },
+                    onSpace = { inputLogicHandler.handleSpace() },
+                    onEnter = { inputLogicHandler.handleEnter() },
+                    suggestions = currentSuggestions,
+                    onSuggestionClick = { suggestion -> inputLogicHandler.handleSuggestionSelection(suggestion) }
                 )
             }
         }
@@ -74,8 +82,8 @@ class DeshKeyboardService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         lifecycleOwner.onResume()
+        inputLogicHandler.setInputConnection(currentInputConnection)
 
-        // ✅ Yahan bhi set karo - har baar keyboard show ho
         window.window?.decorView?.let { decorView ->
             decorView.setViewTreeLifecycleOwner(lifecycleOwner)
             decorView.setViewTreeViewModelStoreOwner(viewModelStoreOwner)
@@ -86,6 +94,7 @@ class DeshKeyboardService : InputMethodService() {
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         lifecycleOwner.onPause()
+        inputLogicHandler.setInputConnection(null)
     }
 
     override fun onDestroy() {
@@ -93,24 +102,5 @@ class DeshKeyboardService : InputMethodService() {
         viewModelStoreOwner.viewModelStore.clear()
         composeView = null
         super.onDestroy()
-    }
-
-    private fun handleKeyPress(key: String) {
-        currentInputConnection?.commitText(key, 1)
-    }
-
-    private fun handleDelete() {
-        currentInputConnection?.deleteSurroundingText(1, 0)
-    }
-
-    private fun handleSpace() {
-        currentInputConnection?.commitText(" ", 1)
-    }
-
-    private fun handleEnter() {
-        currentInputConnection?.run {
-            sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
-            sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
-        }
     }
 }

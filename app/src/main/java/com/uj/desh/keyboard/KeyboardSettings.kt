@@ -25,4 +25,8 @@ class KeyboardSettings(context: Context) {
     var vibrateOnKey: Boolean
         get() = prefs.getBoolean("vibrate_on_key", true)
         set(value) = prefs.edit().putBoolean("vibrate_on_key", value).apply()
+
+    var backgroundImageUri: String?
+        get() = prefs.getString("background_image_uri", null)
+        set(value) = prefs.edit().putString("background_image_uri", value).apply()
 }

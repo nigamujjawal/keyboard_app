@@ -2,12 +2,14 @@ package com.uj.desh.ui.activities
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -24,11 +26,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.uj.desh.R
 import com.uj.desh.keyboard.KeyboardSettings
 
@@ -45,10 +51,23 @@ class ThemeActivity : ComponentActivity() {
 
 data class ThemePreview(
     val name: String,
-    val primaryColor: Color,
+    val primaryColor: Color = Color.Transparent,
     val secondaryColor: Color = Color.Transparent,
+    val imageResId: Int? = null,
+    val imageUri: String? = null,
     val isDark: Boolean = false,
-    val hasDownload: Boolean = false
+    val hasDownload: Boolean = false,
+    val type: ThemeType = ThemeType.COLOR
+)
+
+enum class ThemeType {
+    COLOR, PATTERN, IMAGE, EFFECT
+}
+
+data class ThemeCategory(
+    val title: String,
+    val themes: List<ThemePreview>,
+    val showMore: Boolean = true
 )
 
 // ─── Main Screen ─────────────────────────────────────────────────────────────
@@ -60,6 +79,17 @@ fun ThemeScreen(context: Context) {
     var showBorders by remember { mutableStateOf(settings.showKeyBorders) }
     val green = Color(0xFF2D7A5E)
     val lightGreen = Color(0xFFE8F5E9)
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        uri?.let {
+            // Persist permission if needed, but for now just save URI string
+            settings.backgroundImageUri = it.toString()
+            settings.selectedTheme = "Custom Photo"
+            Toast.makeText(context, "Photo set as background!", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -79,7 +109,6 @@ fun ThemeScreen(context: Context) {
                     }
                 },
                 actions = {
-                    @Suppress("DEPRECATION")
                     IconButton(onClick = {}) { Icon(Icons.Outlined.HelpOutline, null, tint = Color.Black) }
                     IconButton(onClick = {}) { Icon(Icons.Default.MoreVert, null, tint = Color.Black) }
                 },
@@ -88,12 +117,11 @@ fun ThemeScreen(context: Context) {
         },
         bottomBar = {
             Column {
-                // Show Key Borders Switch
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color.White)
-                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                        .padding(horizontal = 24.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -111,7 +139,6 @@ fun ThemeScreen(context: Context) {
                         )
                     )
                 }
-                // Bottom Navigation
                 NavigationBar(containerColor = Color.White) {
                     NavigationBarItem(
                         selected = false,
@@ -124,10 +151,7 @@ fun ThemeScreen(context: Context) {
                         onClick = { },
                         icon = { Icon(Icons.Outlined.Palette, null, tint = green) },
                         label = { Text("Themes", color = green) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = green,
-                            indicatorColor = lightGreen
-                        )
+                        colors = NavigationBarItemDefaults.colors(selectedIconColor = green, indicatorColor = lightGreen)
                     )
                     NavigationBarItem(
                         selected = false,
@@ -140,56 +164,99 @@ fun ThemeScreen(context: Context) {
         },
         containerColor = Color(0xFFF5F5F5)
     ) { padding ->
+        val categories = remember {
+            listOf(
+                ThemeCategory("Default", listOf(
+                    ThemePreview("System auto", Color(0xFF121212), Color(0xFFF5F5F5)),
+                    ThemePreview("Dark", Color(0xFF121212), isDark = true),
+                    ThemePreview("Light", Color(0xFFE8EAED)),
+                    ThemePreview("Dynamic", Color(0xFFD7DBE8))
+                )),
+                ThemeCategory("Colors", listOf(
+                    ThemePreview("Blue", Color(0xFF1967D2)),
+                    ThemePreview("Red", Color(0xFFD93025)),
+                    ThemePreview("Teal", Color(0xFF00796B)),
+                    ThemePreview("Orange", Color(0xFFFF9800))
+                )),
+                ThemeCategory("Effects", listOf(
+                    ThemePreview("Glass", Color.White.copy(0.1f), type = ThemeType.EFFECT),
+                    ThemePreview("Neon", Color.Cyan.copy(0.2f), type = ThemeType.EFFECT),
+                    ThemePreview("Shadow", Color.Black.copy(0.2f), type = ThemeType.EFFECT)
+                )),
+                ThemeCategory("Patterns", listOf(
+                    ThemePreview("Mesh", Color(0xFF8E24AA), type = ThemeType.PATTERN),
+                    ThemePreview("Abstract", Color(0xFF00897B), type = ThemeType.PATTERN, hasDownload = true),
+                    ThemePreview("Camo", Color(0xFF33691E), type = ThemeType.PATTERN, hasDownload = true)
+                )),
+                ThemeCategory("Landscapes", listOf(
+                    ThemePreview("Forest", imageUri = "https://images.unsplash.com/photo-1441974231531-c6227db76b6e", type = ThemeType.IMAGE, hasDownload = true),
+                    ThemePreview("Mountain", imageUri = "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b", type = ThemeType.IMAGE, hasDownload = true),
+                    ThemePreview("Ocean", imageUri = "https://images.unsplash.com/photo-1507525428034-b723cf961d3e", type = ThemeType.IMAGE, hasDownload = true)
+                )),
+                ThemeCategory("Cities", listOf(
+                    ThemePreview("NYC", imageUri = "https://images.unsplash.com/photo-1496442226666-8d4d0e62e6e9", type = ThemeType.IMAGE, hasDownload = true),
+                    ThemePreview("Tokyo", imageUri = "https://images.unsplash.com/photo-1540959733332-eab4deabeeaf", type = ThemeType.IMAGE, hasDownload = true),
+                    ThemePreview("Paris", imageUri = "https://images.unsplash.com/photo-1502602898657-3e91760cbb34", type = ThemeType.IMAGE, hasDownload = true)
+                )),
+                ThemeCategory("Cars & Bikes", listOf(
+                    ThemePreview("Sport Car", imageUri = "https://images.unsplash.com/photo-1503376780353-7e6692767b70", type = ThemeType.IMAGE, hasDownload = true),
+                    ThemePreview("Motorbike", imageUri = "https://images.unsplash.com/photo-1558981403-c5f9899a28bc", type = ThemeType.IMAGE, hasDownload = true)
+                )),
+                ThemeCategory("Other", listOf(
+                    ThemePreview("Space", imageUri = "https://images.unsplash.com/photo-1446776811953-b23d57bd21aa", type = ThemeType.IMAGE, hasDownload = true),
+                    ThemePreview("Nature", imageUri = "https://images.unsplash.com/photo-1472214103451-9374bd1c798e", type = ThemeType.IMAGE, hasDownload = true)
+                )),
+                ThemeCategory("High Contrast", listOf(
+                    ThemePreview("B&W", Color.Black, isDark = true),
+                    ThemePreview("Yellow", Color.Yellow, isDark = false)
+                ))
+            )
+        }
+
         LazyColumn(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .padding(16.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(Color.White)
-                .padding(bottom = 16.dp)
         ) {
             item { SectionHeader("My themes") }
-            item { AddPhotoCard() }
-
-            item { SectionHeader("Default") }
             item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    val defaults = listOf(
-                        ThemePreview("System auto", Color(0xFF121212), Color(0xFFF5F5F5)),
-                        ThemePreview("Dark", Color(0xFF121212), isDark = true),
-                        ThemePreview("Light", Color(0xFFE8EAED)),
-                        ThemePreview("Dynamic", Color(0xFFD7DBE8))
-                    )
-                    items(defaults) { ThemeCard(it) }
+                Row(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    AddPhotoCard(onClick = { imagePickerLauncher.launch("image/*") })
+                    Spacer(modifier = Modifier.width(12.dp))
+                    ThemeCard(ThemePreview("Last Photo", type = ThemeType.IMAGE, imageUri = settings.backgroundImageUri), showBorders)
                 }
             }
 
-            item { SectionHeader("Colors") }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    val colors = listOf(
-                        ThemePreview("Dark Grey", Color(0xFF3C4043)),
-                        ThemePreview("Pale Green", Color(0xFFE8F5E9)),
-                        ThemePreview("Blue", Color(0xFF1967D2)),
-                        ThemePreview("Red", Color(0xFFD93025))
-                    )
-                    items(colors) { ThemeCard(it) }
+            categories.forEach { category ->
+                item { SectionHeader(category.title) }
+                item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(category.themes) { theme ->
+                            ThemeCard(theme, showBorders)
+                        }
+                    }
+                    if (category.showMore) {
+                        Text(
+                            "Show more ",
+                            color = green,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp)
+                                .clickable { }
+                                .padding(start = 16.dp),
+                            textAlign = TextAlign.Start
+                        )
+                    }
                 }
             }
-
-            item { SectionHeader("Patterns") }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    val patterns = listOf(
-                        ThemePreview("Mesh", Color(0xFF8E24AA)),
-                        ThemePreview("Teal", Color(0xFF00897B)),
-                        ThemePreview("Download 1", Color(0xFF263238), hasDownload = true)
-                    )
-                    items(patterns) { ThemeCard(it) }
-                }
-            }
-            
             item { Spacer(modifier = Modifier.height(24.dp)) }
         }
     }
@@ -199,21 +266,21 @@ fun ThemeScreen(context: Context) {
 fun SectionHeader(title: String) {
     Text(
         text = title,
-        fontSize = 16.sp,
+        fontSize = 15.sp,
         fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 12.dp)
+        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp)
     )
 }
 
 @Composable
-fun AddPhotoCard() {
+fun AddPhotoCard(onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .padding(horizontal = 16.dp)
             .width(100.dp)
             .height(70.dp)
-            .drawBehindDashedBorder(Color.LightGray)
-            .clickable { },
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, Color.LightGray.copy(0.5f), RoundedCornerShape(12.dp))
+            .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -224,56 +291,53 @@ fun AddPhotoCard() {
 }
 
 @Composable
-fun ThemeCard(theme: ThemePreview) {
+fun ThemeCard(theme: ThemePreview, showBorders: Boolean) {
+    val context = LocalContext.current
+    val settings = remember { KeyboardSettings(context) }
+    
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(100.dp)) {
-        val cardBackground = if (theme.secondaryColor != Color.Transparent) {
-            Modifier.background(Brush.horizontalGradient(listOf(theme.primaryColor, theme.secondaryColor)))
-        } else {
-            Modifier.background(theme.primaryColor)
-        }
-
-        val context = LocalContext.current
-        val settings = remember { KeyboardSettings(context) }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(65.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .then(cardBackground)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (theme.imageUri != null) Color.LightGray else theme.primaryColor)
                 .clickable { 
                     settings.selectedTheme = theme.name
+                    settings.backgroundImageUri = theme.imageUri
+                    Toast.makeText(context, "Theme '${theme.name}' applied!", Toast.LENGTH_SHORT).show()
+                    // Return to Home to see the keyboard
+                    val intent = Intent(context, HomeActivity::class.java)
+                    intent.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    context.startActivity(intent)
                 },   
             contentAlignment = Alignment.Center
         ) {
-            Text("Aa", color = if (theme.isDark || theme.primaryColor.luminance() < 0.5f) Color.White else Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            if (theme.imageUri != null) {
+                AsyncImage(
+                    model = theme.imageUri,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(0.2f)))
+            } else if (theme.secondaryColor != Color.Transparent) {
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(theme.primaryColor, theme.secondaryColor))))
+            }
+
+            Text("Aa", color = if (theme.isDark || (theme.primaryColor != Color.Transparent && theme.primaryColor.luminance() < 0.5f)) Color.White else Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             
-            // Bottom preview bar
-            Box(modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).fillMaxWidth(0.6f).height(6.dp).background(Color.White.copy(alpha = 0.3f), CircleShape))
-            
-            // Small color dot
-            Box(modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(8.dp).background(Color(0xFF4DB6AC), CircleShape))
+            // Preview bars
+            Box(modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).fillMaxWidth(0.5f).height(4.dp).background(Color.White.copy(alpha = 0.3f), CircleShape))
+            Box(modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(6.dp).background(Color(0xFF4DB6AC), CircleShape))
 
             if (theme.hasDownload) {
-                Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.FileDownload, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.1f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.FileDownload, null, tint = Color.White, modifier = Modifier.size(18.dp))
                 }
             }
         }
         Spacer(modifier = Modifier.height(4.dp))
-        Text(theme.name, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(theme.name, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1)
     }
 }
-
-// ─── Utils ───────────────────────────────────────────────────────────────────
-
-fun Color.luminance(): Float = (0.2126f * r + 0.7152f * g + 0.0722f * b)
-
-private val Color.r get() = red
-private val Color.g get() = green
-private val Color.b get() = blue
-
-fun Modifier.drawBehindDashedBorder(color: Color) = this.border(
-    width = 1.dp,
-    color = color,
-    shape = RoundedCornerShape(8.dp) // Using standard border for now as custom dash requires Canvas
-)
