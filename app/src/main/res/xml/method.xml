@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<input-method xmlns:android="http://schemas.android.com/apk/res/android">
+    <subtype
+        android:name="@string/subtype_en_us"
+        android:label="English"
+        android:imeSubtypeLocale="en_US"
+        android:imeSubtypeMode="keyboard"
+        android:isAuxiliary="false" />
+    <subtype
+        android:name="@string/subtype_hi_in"
+        android:label="हिन्दी"
+        android:imeSubtypeLocale="hi_IN"
+        android:imeSubtypeMode="keyboard"
+        android:isAuxiliary="false" />
+</input-method>
