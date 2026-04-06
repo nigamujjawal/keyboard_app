@@ -2,6 +2,7 @@ package com.uj.desh.keyboard
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.net.Uri
 import android.util.Log
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.*
@@ -43,7 +44,6 @@ import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.uj.desh.ui.activities.SettingsActivity
@@ -53,6 +53,14 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.URL
 import java.net.URLEncoder
+import coil.compose.AsyncImage
+import coil.ImageLoader
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
+import android.os.Build
+import coil.request.ImageRequest
+import android.content.SharedPreferences
+import androidx.compose.foundation.lazy.grid.items
 // Removed external TranslateLanguage import to fix build errors.
 // ── Gboard Style Design Tokens ──────────────────────────────────────────────
 private val GboardLightBg      = Color(0xFFE8EAED)
@@ -72,7 +80,7 @@ fun DeshKeyboardUIScreen(
     onEnter: () -> Unit,
     suggestions: List<String> = emptyList(),
     onSuggestionClick: (String) -> Unit = {},
-    onCommitContent: (android.net.Uri, String, String) -> Unit = { _, _, _ -> }
+    onCommitContent: (Uri, String, String) -> Unit = { _, _, _ -> }
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -85,6 +93,7 @@ fun DeshKeyboardUIScreen(
 
     var currentLayout by remember { mutableStateOf(settings.selectedLayout) }
     var selectedTheme by remember { mutableStateOf(settings.selectedTheme) }
+    var themeUri by remember { mutableStateOf(settings.backgroundImageUri) }
     var isShiftActive by remember { mutableStateOf(false) }
     var isSymbols     by remember { mutableStateOf(false) }
     var isEmoji       by remember { mutableStateOf(false) }
@@ -96,6 +105,15 @@ fun DeshKeyboardUIScreen(
     var targetLang by remember { mutableStateOf(TranslateLanguage.HINDI) }
     var translationInput by remember { mutableStateOf("") }
     var translationResult by remember { mutableStateOf("") }
+    
+    val gifImageLoader = remember {
+        ImageLoader.Builder(context)
+            .components {
+                if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())
+            }
+            .build()
+    }
+
     LaunchedEffect(translationInput, sourceLang, targetLang) {
         if (translationInput.isNotEmpty()) {
             delay(500) // Debounce
@@ -120,30 +138,39 @@ fun DeshKeyboardUIScreen(
             audioManager.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
         }
     }
-    DisposableEffect(context) {
-        val prefs = context.getSharedPreferences("keyboard_settings", Context.MODE_PRIVATE)
-        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+    DisposableEffect(Unit) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
             if (key == "selected_layout") currentLayout = p.getString(key, "English") ?: "English"
             if (key == "selected_theme") selectedTheme = p.getString(key, "Light") ?: "Light"
+            if (key == "background_image_uri") themeUri = p.getString(key, null)
             if (key == "show_key_borders") showKeyBorders = p.getBoolean(key, true)
         }
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        val p = context.getSharedPreferences("keyboard_settings", Context.MODE_PRIVATE)
+        p.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { p.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    val isDark = selectedTheme.contains("Dark", true) || selectedTheme == "1A1A1A" || selectedTheme == "Blue" || selectedTheme == "Red"
+    val isDark = selectedTheme.contains("Dark", true) || selectedTheme == "1A1A1A" || selectedTheme == "Blue" || selectedTheme == "Red" || themeUri != null
     val themeBgColor = when(selectedTheme) {
+        "Dark" -> Color(0xFF1F1F1F)
         "Pale Green" -> Color(0xFFE8F5E9)
-        "Blue" -> Color(0xFFE3F2FD)
-        "Red" -> Color(0xFFFFEBEE)
-        "Teal", "Mesh" -> Color(0xFFE0F2F1)
-        else -> if (isDark) GboardDarkBg else GboardLightBg
+        "Blue" -> Color(0xFF1565C0)
+        "Red" -> Color(0xFFC62828)
+        else -> Color(0xFFE8EAED)
     }
     val themeKeyColor = if (isDark && !selectedTheme.contains("Pale")) GboardDarkKey else GboardLightKey
     val themeFuncKeyColor = if (isDark && !selectedTheme.contains("Pale")) GboardDarkFuncKey else GboardLightFuncKey
     val textColor = if (isDark && !selectedTheme.contains("Pale")) Color.White else Color(0xFF202124)
     Box(modifier = Modifier.fillMaxWidth().background(themeBgColor)) {
-        // Background image support removed - using theme color only
-        Column(modifier = Modifier.fillMaxWidth().background(themeBgColor), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        if (themeUri != null) {
+            AsyncImage(
+                model = themeUri,
+                contentDescription = null,
+                modifier = Modifier.fillMaxWidth().height(280.dp),
+                contentScale = ContentScale.Crop,
+                alpha = 0.8f
+            )
+        }
+        Column(modifier = Modifier.fillMaxWidth().background(if(themeUri!=null) Color.Transparent else themeBgColor), verticalArrangement = Arrangement.spacedBy(0.dp)) {
             GboardDynamicHeader(
                 suggestions = suggestions,
                 textColor = textColor,
@@ -259,7 +286,8 @@ fun DeshKeyboardUIScreen(
                             "GIFs" -> GifKeyboard(
                                 textColor = textColor,
                                 onItemClick = { uri, desc -> onCommitContent(uri, desc, "image/gif") },
-                                onBack = { activeFeature = "Main"; isGridMenu = true }
+                                onBack = { activeFeature = "Main"; isGridMenu = true },
+                                imageLoader = gifImageLoader
                             )
                             "ThemePicker" -> ThemePickerKeyboard(
                                 onThemeSelect = { themeName, imageUri ->
@@ -936,7 +964,9 @@ fun ThemePickerKeyboard(
                 Triple("Pale Green", Color(0xFFE8F5E9), null),
                 Triple("Blue", Color(0xFFE3F2FD), null),
                 Triple("Red", Color(0xFFFFEBEE), null),
-                Triple("Forest", Color.DarkGray, "https://images.unsplash.com/photo-1441974231531-c6227db76b6e")
+                Triple("Car", Color.DarkGray, "https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?auto=format&fit=crop&q=80&w=600"),
+                Triple("Bike", Color.DarkGray, "https://images.unsplash.com/photo-1558981403-c5f97cb92ad8?auto=format&fit=crop&q=80&w=600"),
+                Triple("Forest", Color.DarkGray, "https://images.unsplash.com/photo-1441974231531-c6227db76b6e?auto=format&fit=crop&q=80&w=600")
             )
 
             items(themes.size) { index ->
@@ -956,8 +986,12 @@ fun ThemePickerKeyboard(
                         contentAlignment = Alignment.Center
                     ) {
                         if (uri != null) {
-                            // Background image support removed - using solid color
-                            Box(modifier = Modifier.fillMaxSize().background(color))
+                            AsyncImage(
+                                model = uri,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
                         Text("Aa", color = if (name == "Dark" || uri != null) Color.White else Color.Black, fontWeight = FontWeight.Bold)
                         if (isSelected) {
@@ -1071,13 +1105,15 @@ fun ClipboardKeyboard(
 @Composable
 fun GifKeyboard(
     textColor: Color,
-    onItemClick: (android.net.Uri, String) -> Unit,
-    onBack: () -> Unit
+    onItemClick: (Uri, String) -> Unit,
+    onBack: () -> Unit,
+    imageLoader: ImageLoader
 ) {
     var searchQuery by remember { mutableStateOf("") }
     val gifUrls = remember { mutableStateListOf<Pair<String, String>>() }
     var isLoading by remember { mutableStateOf(false) }
-    // ImageLoader removed - using placeholder display for GIFs
+    // ImageLoader not needed for placeholder display
+
     LaunchedEffect(searchQuery) {
         isLoading = true
         withContext(Dispatchers.IO) {
@@ -1178,17 +1214,23 @@ fun GifKeyboard(
             ) {
                 items(gifUrls.size) { index ->
                     val (url, desc) = gifUrls[index]
-                    // GIF image display placeholder
+                    // GIF display using AsyncImage
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(100.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .background(Color.Gray.copy(0.2f))
-                            .clickable { onItemClick(android.net.Uri.parse(url), desc) },
+                            .clickable { onItemClick(Uri.parse(url), desc) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(desc, color = Color.Gray, fontSize = 10.sp, textAlign = TextAlign.Center)
+                        AsyncImage(
+                            model = url,
+                            contentDescription = desc,
+                            imageLoader = imageLoader,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                 }
             }
