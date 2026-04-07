@@ -109,3 +109,4 @@ class StickerViewModel : ViewModel() {
         }
     }
 }
+

@@ -10,7 +10,7 @@ import android.view.inputmethod.InputConnection
  * Handle input events and suggestion logic like HeliBoard's InputLogic.
  */
 class InputLogicHandler(
-    private val context: Context,
+    context: Context,
     private val onUpdateSuggestions: (List<String>) -> Unit
 ) {
     private val suggestionManager = SuggestionManager(context)
@@ -46,6 +46,14 @@ class InputLogicHandler(
         currentInputConnection?.commitText(" ", 1)
     }
 
+    private fun commitWord() {
+        if (composingText.isNotEmpty()) {
+            currentInputConnection?.finishComposingText()
+            composingText.clear()
+            onUpdateSuggestions(emptyList())
+        }
+    }
+
     fun handleDelete() {
         if (composingText.isNotEmpty()) {
             composingText.deleteAt(composingText.length - 1)
@@ -72,14 +80,6 @@ class InputLogicHandler(
         currentInputConnection?.let { ic ->
             ic.commitText(suggestion, 1)
             ic.commitText(" ", 1)
-            composingText.clear()
-            onUpdateSuggestions(emptyList())
-        }
-    }
-
-    private fun commitWord() {
-        if (composingText.isNotEmpty()) {
-            currentInputConnection?.finishComposingText()
             composingText.clear()
             onUpdateSuggestions(emptyList())
         }

@@ -189,12 +189,24 @@ fun DeshKeyboardUIScreen(
                 textColor = textColor,
                 onClick = onSuggestionClick,
                 isGridActive = isGridMenu,
+                isVoiceActive = activeFeature == "Voice",
                 onGridToggle = { isGridMenu = !isGridMenu },
                 onStickers = { activeFeature = "Stickers"; isGridMenu = false; isEmoji = false; isSymbols = false; isNumberPad = false },
                 onClipboard = { activeFeature = "Clipboard"; isGridMenu = false; isEmoji = false; isSymbols = false; isNumberPad = false },
                 onTranslate = { activeFeature = "Translate"; isGridMenu = false; isEmoji = false; isSymbols = false; isNumberPad = false },
                 onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
-                onMic = { onMicClick() }
+                onMic = { 
+                    if (activeFeature == "Voice") {
+                        activeFeature = "Main"
+                    } else {
+                        activeFeature = "Voice"
+                        isGridMenu = false
+                        isEmoji = false
+                        isSymbols = false
+                        isNumberPad = false
+                    }
+                    onMicClick() 
+                }
             )
 
             // Hide Emoji Row when an active sub-feature is being used to save space
@@ -387,6 +399,7 @@ fun GboardDynamicHeader(
     textColor: Color,
     onClick: (String) -> Unit,
     isGridActive: Boolean = false,
+    isVoiceActive: Boolean = false,
     onGridToggle: () -> Unit = {},
     onStickers: () -> Unit = {},
     onClipboard: () -> Unit = {},
@@ -394,6 +407,17 @@ fun GboardDynamicHeader(
     onSettings: () -> Unit = {},
     onMic: () -> Unit = {}
 ) {
+    val infiniteTransition = rememberInfiniteTransition(label = "mic_pulse")
+    val micScale by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(800, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "mic_scale"
+    )
+
     Box(modifier = Modifier.fillMaxWidth().height(48.dp)) {
         AnimatedContent(
             targetState = if (isGridActive) "Grid" else if (suggestions.isNotEmpty()) "Suggestions" else "Icons",
@@ -418,7 +442,15 @@ fun GboardDynamicHeader(
                             Icon(Icons.Default.Settings, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onSettings() })
                         }
                         Spacer(modifier = Modifier.width(16.dp))
-                        Icon(Icons.Default.Mic, null, tint = textColor.copy(0.6f), modifier = Modifier.size(22.dp).clickable { onMic() })
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = "Voice",
+                            tint = if (isVoiceActive) GboardTeal else textColor.copy(0.6f),
+                            modifier = Modifier
+                                .size(22.dp)
+                                .scale(if (isVoiceActive) micScale else 1f)
+                                .clickable { onMic() }
+                        )
                     }
                     "Suggestions" -> {
                         Icon(Icons.Default.GridView, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onGridToggle() })
@@ -433,12 +465,22 @@ fun GboardDynamicHeader(
                                     color = textColor,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.clickable { onClick(suggestion) }.padding(horizontal = 8.dp),
+                                    modifier = Modifier
+                                        .clickable { onClick(suggestion) }
+                                        .padding(horizontal = 8.dp),
                                     maxLines = 1
                                 )
                             }
                         }
-                        Icon(Icons.Default.Mic, null, tint = textColor.copy(0.6f), modifier = Modifier.size(22.dp))
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = "Voice",
+                            tint = if (isVoiceActive) GboardTeal else textColor.copy(0.6f),
+                            modifier = Modifier
+                                .size(22.dp)
+                                .scale(if (isVoiceActive) micScale else 1f)
+                                .clickable { onMic() }
+                        )
                     }
                     else -> {
                         Row(
@@ -452,7 +494,15 @@ fun GboardDynamicHeader(
                             Icon(Icons.Default.AutoFixHigh, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp))
                             Icon(Icons.Default.Translate, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onTranslate() })
                             Icon(Icons.Default.Settings, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onSettings() })
-                            Icon(Icons.Default.Mic, null, tint = textColor.copy(0.6f), modifier = Modifier.size(22.dp).clickable { onMic() })
+                            Icon(
+                                imageVector = Icons.Default.Mic,
+                                contentDescription = "Voice",
+                                tint = if (isVoiceActive) GboardTeal else textColor.copy(0.6f),
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .scale(if (isVoiceActive) micScale else 1f)
+                                    .clickable { onMic() }
+                            )
                         }
                     }
                 }

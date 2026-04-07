@@ -7,20 +7,14 @@ import android.util.Log
  * Enhanced SuggestionManager inspired by HeliBoard.
  * Handles prefix matching, emoji suggestions, and basic rank logic.
  */
+/**
+ * Enhanced SuggestionManager inspired by HeliBoard.
+ * Handles prefix matching, fuzzy auto-correct, emoji suggestions, and basic rank logic.
+ */
 class SuggestionManager(private val context: Context) {
     
     private val TAG = "SuggestionManager"
-    
-    // Comprehensive word list (English & Hindi Transliterated)
-    private val commonWords = listOf(
-        "the", "be", "to", "of", "and", "a", "in", "that", "have", "i", "it", "for", "not", "on", "with", "he", "as", "you", "do", "at",
-        "this", "but", "his", "by", "from", "they", "we", "say", "her", "she", "or", "an", "will", "my", "one", "all", "would", "there", "their", "what",
-        "so", "up", "out", "if", "about", "who", "get", "which", "go", "me", "when", "make", "can", "like", "time", "no", "just", "him", "know", "take",
-        "people", "into", "year", "your", "good", "some", "could", "them", "see", "other", "than", "then", "now", "look", "only", "come", "its", "over", "think", "also",
-        "back", "after", "use", "two", "how", "our", "work", "first", "well", "way", "even", "new", "want", "because", "any", "these", "give", "day", "most", "us",
-        "hello", "hi", "how", "are", "good", "morning", "night", "keyboard", "android", "kotlin", "java", "google", "desh", "best", "next", "great", "every", "find", "made",
-        "should", "country", "found", "still", "between", "name", "should", "home", "big", "small", "world", "water", "through", "both", "must", "same", "another"
-    )
+    private val dictionary = DictionaryData.wordList
 
     fun getSuggestions(currentWord: String): List<String> {
         if (currentWord.isEmpty()) return emptyList()
@@ -28,22 +22,29 @@ class SuggestionManager(private val context: Context) {
         val normalized = currentWord.lowercase()
         val suggestions = mutableListOf<String>()
         
-        // 1. Add Exact Match/Composing Word
+        // 1. Literal Word (Always first)
         suggestions.add(currentWord)
         
-        // 2. Add Emoji suggestions if found in mapping (HeliBoard feature)
-        EmojiData.wordToEmoji[normalized]?.let { emojis ->
-            suggestions.addAll(emojis.take(2))
+        // 2. Best Match for Auto-correct (will be at index 1 for UI highlighting)
+        val bestMatch = getAutoCorrectSuggestion(currentWord)
+        if (bestMatch != null && bestMatch != normalized) {
+            suggestions.add(bestMatch)
+        }
+
+        // 3. Prefix matching from dictionary
+        val prefixMatches = dictionary.filter { it.startsWith(normalized) && it != normalized && it != bestMatch }
+            .sortedBy { it.length }
+            .take(5)
+        suggestions.addAll(prefixMatches)
+        
+        // 4. Fuzzy matching for Auto-correct (backup)
+        if (suggestions.size < 4 && normalized.length > 2) {
+            val fuzzyMatches = dictionary.filter { !suggestions.contains(it) && editDistance(it, normalized) <= 1 }
+                .take(3)
+            suggestions.addAll(fuzzyMatches)
         }
         
-        // 3. Prefix matching from common words
-        val matches = commonWords.filter { it.startsWith(normalized) && it != normalized }
-            .sortedBy { it.length } // Shorter words first (predictive)
-            .take(5)
-            
-        suggestions.addAll(matches)
-        
-        // 4. Case matching: If input is capitalized, capitalize suggestions
+        // 5. Case matching
         val isCapitalized = currentWord.isNotEmpty() && currentWord[0].isUpperCase()
         val finalSuggestions = if (isCapitalized) {
             suggestions.map { it.capitalizeFirst() }
@@ -51,13 +52,48 @@ class SuggestionManager(private val context: Context) {
             suggestions
         }
         
-        return finalSuggestions.distinct().take(4)
+        return finalSuggestions.distinct().take(3)
     }
 
     /**
-     * Glide (Swipe-to-type) Matcher:
-     * Find dictionary words that are valid "subsequences" of the swipe path.
-     * Rule: First and Last characters of the path MUST match the word's first and last.
+     * Identifies the single best word for auto-correction.
+     * Returns the suggestion if it's much better than the current input, or null.
+     */
+    fun getAutoCorrectSuggestion(currentWord: String): String? {
+        if (currentWord.length < 2) return null
+        val normalized = currentWord.lowercase()
+        
+        // If it's already a perfect match, no need to autocorrect
+        if (dictionary.contains(normalized)) return null
+        
+        // Look for very close fuzzy matches
+        return dictionary.asSequence()
+            .filter { Math.abs(it.length - normalized.length) <= 1 }
+            .filter { editDistance(it, normalized) <= 1 }
+            .firstOrNull()
+    }
+
+    /**
+     * Efficient Levenshtein distance for keyboard (max k=2)
+     */
+    private fun editDistance(s1: String, s2: String): Int {
+        val dp = Array(s1.length + 1) { IntArray(s2.length + 1) }
+        for (i in 0..s1.length) dp[i][0] = i
+        for (j in 0..s2.length) dp[0][j] = j
+        for (i in 1..s1.length) {
+            for (j in 1..s2.length) {
+                if (s1[i - 1] == s2[j - 1]) {
+                    dp[i][j] = dp[i - 1][j - 1]
+                } else {
+                    dp[i][j] = 1 + Math.min(dp[i - 1][j - 1], Math.min(dp[i - 1][j], dp[i][j - 1]))
+                }
+            }
+        }
+        return dp[s1.length][s2.length]
+    }
+
+    /**
+     * Glide Matcher remains same, using the new larger dictionary
      */
     fun getGlideSuggestions(swipedChars: String): List<String> {
         if (swipedChars.length < 2) return emptyList()
@@ -65,14 +101,11 @@ class SuggestionManager(private val context: Context) {
         val first = input.first()
         val last = input.last()
 
-        val matches = commonWords.filter { word ->
+        val matches = dictionary.filter { word ->
             word.length >= 2 &&
             word.startsWith(first) && word.endsWith(last) &&
             isSubsequence(word, input)
-        }.sortedByDescending { 
-            // Prefer longer matches or common words (simulated rank)
-            it.length 
-        }.take(3)
+        }.sortedByDescending { it.length }.take(3)
 
         return matches
     }
