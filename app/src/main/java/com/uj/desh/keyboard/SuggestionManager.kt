@@ -18,12 +18,8 @@ class SuggestionManager(private val context: Context) {
         "so", "up", "out", "if", "about", "who", "get", "which", "go", "me", "when", "make", "can", "like", "time", "no", "just", "him", "know", "take",
         "people", "into", "year", "your", "good", "some", "could", "them", "see", "other", "than", "then", "now", "look", "only", "come", "its", "over", "think", "also",
         "back", "after", "use", "two", "how", "our", "work", "first", "well", "way", "even", "new", "want", "because", "any", "these", "give", "day", "most", "us",
-        "hello", "hi", "how", "are", "good", "morning", "night", "keyboard", "android", "kotlin", "java", "google", "desh",
-        "namaste", "mera", "naam", "kya", "aap", "kaise", "hai", "shubhkamnaye", "dhanyawad", "swagat", "aaj", "kal", "parso",
-        "pyaar", "dost", "yaar", "dil", "zindagi", "khushi", "gham", "mausam", "baarish", "dhup", "chaand", "suraj", "taare",
-        "ghar", "khana", "pani", "chai", "coffee", "daaru", "nasha", "paisa", "kaam", "shanti", "vidya", "gyaan", "bhagwan",
-        "ishwar", "allah", "khuda", "jeevan", "mrityu", "sach", "jhooth", "sapna", "apna", "paraya", "desh", "videsh", "bharat",
-        "hindustan", "india", "hindi", "urdu", "punjabi", "bengali", "marathi", "gujarati", "tamil", "telugu", "kannada", "malayalam"
+        "hello", "hi", "how", "are", "good", "morning", "night", "keyboard", "android", "kotlin", "java", "google", "desh", "best", "next", "great", "every", "find", "made",
+        "should", "country", "found", "still", "between", "name", "should", "home", "big", "small", "world", "water", "through", "both", "must", "same", "another"
     )
 
     fun getSuggestions(currentWord: String): List<String> {
@@ -56,6 +52,41 @@ class SuggestionManager(private val context: Context) {
         }
         
         return finalSuggestions.distinct().take(4)
+    }
+
+    /**
+     * Glide (Swipe-to-type) Matcher:
+     * Find dictionary words that are valid "subsequences" of the swipe path.
+     * Rule: First and Last characters of the path MUST match the word's first and last.
+     */
+    fun getGlideSuggestions(swipedChars: String): List<String> {
+        if (swipedChars.length < 2) return emptyList()
+        val input = swipedChars.lowercase()
+        val first = input.first()
+        val last = input.last()
+
+        val matches = commonWords.filter { word ->
+            word.length >= 2 &&
+            word.startsWith(first) && word.endsWith(last) &&
+            isSubsequence(word, input)
+        }.sortedByDescending { 
+            // Prefer longer matches or common words (simulated rank)
+            it.length 
+        }.take(3)
+
+        return matches
+    }
+
+    private fun isSubsequence(word: String, fullPath: String): Boolean {
+        var wordIdx = 0
+        var pathIdx = 0
+        while (wordIdx < word.length && pathIdx < fullPath.length) {
+            if (word[wordIdx] == fullPath[pathIdx]) {
+                wordIdx++
+            }
+            pathIdx++
+        }
+        return wordIdx == word.length
     }
     
     private fun String.capitalizeFirst(): String {

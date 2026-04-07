@@ -45,7 +45,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.*
 import com.uj.desh.ui.activities.SettingsActivity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -58,15 +57,27 @@ import coil.ImageLoader
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import android.os.Build
-import coil.request.ImageRequest
 import android.content.SharedPreferences
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.core.net.toUri
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+
 // Removed external TranslateLanguage import to fix build errors.
 // ── Gboard Style Design Tokens ──────────────────────────────────────────────
-private val GboardLightBg      = Color(0xFFE8EAED)
 private val GboardLightKey     = Color(0xFFFFFFFF)
 private val GboardLightFuncKey = Color(0xFFDADCE0)
-private val GboardDarkBg       = Color(0xFF171717)
 private val GboardDarkKey      = Color(0xFF3C4043)
 private val GboardDarkFuncKey  = Color(0xFF303134)
 private val GboardTeal         = Color(0xFF4DB6AC)
@@ -80,7 +91,8 @@ fun DeshKeyboardUIScreen(
     onEnter: () -> Unit,
     suggestions: List<String> = emptyList(),
     onSuggestionClick: (String) -> Unit = {},
-    onCommitContent: (Uri, String, String) -> Unit = { _, _, _ -> }
+    onCommitContent: (Uri, String, String) -> Unit = { _, _, _ -> },
+    onMicClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -89,6 +101,7 @@ fun DeshKeyboardUIScreen(
     val suggestionManager = remember { SuggestionManager(context) }
     val handwritingManager = remember { HandwritingManager().apply { initialize() } }
     val translationManager = remember { TranslationManager() }
+    val voiceViewModel: VoiceViewModel = remember { VoiceViewModel() }
 
 
     var currentLayout by remember { mutableStateOf(settings.selectedLayout) }
@@ -177,10 +190,11 @@ fun DeshKeyboardUIScreen(
                 onClick = onSuggestionClick,
                 isGridActive = isGridMenu,
                 onGridToggle = { isGridMenu = !isGridMenu },
-                onEmoji = { isEmoji = true; isSymbols = false; isGridMenu = false; isNumberPad = false; activeFeature = "Main" },
+                onStickers = { activeFeature = "Stickers"; isGridMenu = false; isEmoji = false; isSymbols = false; isNumberPad = false },
                 onClipboard = { activeFeature = "Clipboard"; isGridMenu = false; isEmoji = false; isSymbols = false; isNumberPad = false },
                 onTranslate = { activeFeature = "Translate"; isGridMenu = false; isEmoji = false; isSymbols = false; isNumberPad = false },
-                onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+                onMic = { onMicClick() }
             )
 
             // Hide Emoji Row when an active sub-feature is being used to save space
@@ -193,18 +207,27 @@ fun DeshKeyboardUIScreen(
                     change.consume(); glidePath.add(change.position)
                     keyPos.forEach { (txt, rect) ->
                         if (rect.contains(change.position)) {
-                            if (swipedChars.isEmpty() || swipedChars.last() != txt) {
-                                swipedChars.add(txt); triggerFeedback()
+                            // Only add if the touch is relatively close to the center of the key
+                            val distToCenter = ((change.position.x - rect.center.x) * (change.position.x - rect.center.x) + 
+                                               (change.position.y - rect.center.y) * (change.position.y - rect.center.y))
+                            // 25dp squared as a threshold (approx 5dp radius)
+                            if (distToCenter < 1200f) { 
+                                if (swipedChars.isEmpty() || swipedChars.last() != txt) {
+                                    swipedChars.add(txt); triggerFeedback()
+                                }
                             }
                         }
                     }
             }, onDragEnd = {
                 if (swipedChars.isNotEmpty()) {
-                    val predicted = suggestionManager.getSuggestions(swipedChars.joinToString("")).firstOrNull()
-                    onKeyPress(predicted ?: swipedChars.joinToString(""))
+                    val rawSwipe = swipedChars.joinToString("")
+                    val matches = suggestionManager.getGlideSuggestions(rawSwipe)
+                    // If no matches, use the original greedy string
+                    val bestMatch = matches.firstOrNull() ?: rawSwipe
+                    onKeyPress(bestMatch)
                 }
                 glidePath.clear()
-                }, onDragCancel = { glidePath.clear() })
+            }, onDragCancel = { glidePath.clear() })
             }) {
                 val boxCoords = remember { mutableStateOf<LayoutCoordinates?>(null) }
                 Box(modifier = Modifier.onGloballyPositioned { boxCoords.value = it }) {
@@ -212,18 +235,32 @@ fun DeshKeyboardUIScreen(
                         targetState = when {
                             isGridMenu -> "Grid"
                             isNumberPad -> "NumberPad"
-                            activeFeature == "Text Sticker" -> "Stickers"
+                            activeFeature == "Stickers" -> "Stickers"
+                            activeFeature == "Text Sticker" -> "TextStickers"
                             activeFeature == "GIF" -> "GIFs"
                             activeFeature == "Themes" -> "ThemePicker"
                             activeFeature == "Clipboard" -> "Clipboard"
                             activeFeature == "Translate" -> "Translate"
                             isEmoji -> "Emoji"
                             isSymbols -> "Symbols"
+                            activeFeature == "Voice" -> "Voice"
                             else -> currentLayout
                         },
                         transitionSpec = { fadeIn(tween(150)).togetherWith(fadeOut(tween(150))) }
                     ) { state ->
                         when (state) {
+                            "Stickers" -> StickerKeyboard(
+                                textColor = textColor,
+                                onStickerClick = { uri, desc -> onCommitContent(uri, desc, "image/gif") },
+                                onBack = { activeFeature = "Main" }
+                            )
+                            "TextStickers" -> FeaturePlaceholderScreen(
+                                "Text Stickers",
+                                Icons.Default.ChatBubbleOutline,
+                                textColor,
+                                { activeFeature = "Main"; isGridMenu = true },
+                                themeFuncKeyColor
+                            )
                             "Translate" -> TranslationKeyboard(
                                 inputText = translationInput,
                                 resultText = translationResult,
@@ -271,6 +308,14 @@ fun DeshKeyboardUIScreen(
                                 textColor = textColor,
                                 currentLayout = currentLayout
                             )
+                            "Voice" -> VoiceRow(
+                                voiceViewModel = voiceViewModel,
+                                textColor = textColor,
+                                onCancel = { 
+                                    activeFeature = "Main"
+                                    onMicClick() // Will be used to stop listening
+                                }
+                            )
                             "NumberPad" -> NumberPadKeyboard(
                                 onKeyPress = onKeyPress,
                                 onDelete = onDelete,
@@ -282,7 +327,6 @@ fun DeshKeyboardUIScreen(
                                 onFeedback = triggerFeedback,
                                 showBorders = showKeyBorders
                             )
-                            "Stickers" -> FeaturePlaceholderScreen("Text Stickers", Icons.Default.ChatBubbleOutline, textColor, { activeFeature = "Main"; isGridMenu = true }, themeFuncKeyColor)
                             "GIFs" -> GifKeyboard(
                                 textColor = textColor,
                                 onItemClick = { uri, desc -> onCommitContent(uri, desc, "image/gif") },
@@ -344,10 +388,11 @@ fun GboardDynamicHeader(
     onClick: (String) -> Unit,
     isGridActive: Boolean = false,
     onGridToggle: () -> Unit = {},
-    onEmoji: () -> Unit = {},
+    onStickers: () -> Unit = {},
     onClipboard: () -> Unit = {},
     onTranslate: () -> Unit = {},
-    onSettings: () -> Unit = {}
+    onSettings: () -> Unit = {},
+    onMic: () -> Unit = {}
 ) {
     Box(modifier = Modifier.fillMaxWidth().height(48.dp)) {
         AnimatedContent(
@@ -366,14 +411,14 @@ fun GboardDynamicHeader(
                             modifier = Modifier.weight(1f),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(Icons.Default.EmojiEmotions, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onEmoji() })
+                            Icon(Icons.Default.AddReaction, "Stickers", tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onStickers() })
                             Icon(Icons.AutoMirrored.Filled.Assignment, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onClipboard() })
                             Icon(Icons.Default.AutoFixHigh, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp))
                             Icon(Icons.Default.Translate, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onTranslate() })
                             Icon(Icons.Default.Settings, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onSettings() })
                         }
                         Spacer(modifier = Modifier.width(16.dp))
-                        Icon(Icons.Default.Mic, null, tint = textColor.copy(0.6f), modifier = Modifier.size(22.dp))
+                        Icon(Icons.Default.Mic, null, tint = textColor.copy(0.6f), modifier = Modifier.size(22.dp).clickable { onMic() })
                     }
                     "Suggestions" -> {
                         Icon(Icons.Default.GridView, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onGridToggle() })
@@ -402,12 +447,12 @@ fun GboardDynamicHeader(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Default.GridView, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onGridToggle() })
-                            Icon(Icons.Default.EmojiEmotions, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onEmoji() })
+                            Icon(Icons.Default.AddReaction, "Stickers", tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onStickers() })
                             Icon(Icons.AutoMirrored.Filled.Assignment, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onClipboard() })
                             Icon(Icons.Default.AutoFixHigh, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp))
                             Icon(Icons.Default.Translate, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onTranslate() })
                             Icon(Icons.Default.Settings, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onSettings() })
-                            Icon(Icons.Default.Mic, null, tint = textColor.copy(0.6f), modifier = Modifier.size(22.dp))
+                            Icon(Icons.Default.Mic, null, tint = textColor.copy(0.6f), modifier = Modifier.size(22.dp).clickable { onMic() })
                         }
                     }
                 }
@@ -1214,14 +1259,23 @@ fun GifKeyboard(
             ) {
                 items(gifUrls.size) { index ->
                     val (url, desc) = gifUrls[index]
-                    // GIF display using AsyncImage
+                    // GIF display using AsyncImage with click feedback
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val isPressed by interactionSource.collectIsPressedAsState()
+                    val scale by animateFloatAsState(if (isPressed) 0.95f else 1f)
+                    
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(100.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Color.Gray.copy(0.2f))
-                            .clickable { onItemClick(Uri.parse(url), desc) },
+                            .height(110.dp) // Slightly taller for better view
+                            .graphicsLayer(scaleX = scale, scaleY = scale)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.Gray.copy(0.1f))
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = null,
+                                onClick = { onItemClick(url.toUri(), desc) }
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         AsyncImage(
@@ -1231,6 +1285,16 @@ fun GifKeyboard(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
+                        // Add a small "GIF" tag to make it clear
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(4.dp)
+                                .background(Color.Black.copy(0.6f), RoundedCornerShape(2.dp))
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        ) {
+                            Text("GIF", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -1270,6 +1334,88 @@ fun GifKeyboard(
                     onFeedback = {},
                     showBorders = true
                 )
+            }
+        }
+    }
+}
+@Composable
+fun VoiceRow(
+    voiceViewModel: VoiceViewModel,
+    textColor: Color,
+    onCancel: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(280.dp)
+            .background(Color.Black.copy(0.05f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(16.dp)
+        ) {
+            val infiniteTransition = rememberInfiniteTransition(label = "voice_pulse")
+            val scale by infiniteTransition.animateFloat(
+                initialValue = 1f,
+                targetValue = 1.3f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(600, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "scale"
+            )
+
+            Box(
+                modifier = Modifier
+                    .size(80.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF4DB6AC).copy(0.2f))
+                    .scale(if (voiceViewModel.voiceState == VoiceInputManager.VoiceState.LISTENING) scale else 1f),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Mic,
+                    contentDescription = "Voice Input",
+                    tint = if (voiceViewModel.voiceState == VoiceInputManager.VoiceState.LISTENING) Color(0xFF4DB6AC) else textColor,
+                    modifier = Modifier.size(40.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text(
+                text = when (voiceViewModel.voiceState) {
+                    VoiceInputManager.VoiceState.LISTENING -> "Listening..."
+                    VoiceInputManager.VoiceState.PROCESSING -> "Processing..."
+                    VoiceInputManager.VoiceState.ERROR -> voiceViewModel.errorMessage ?: "Try again"
+                    else -> "Speak now..."
+                },
+                color = textColor,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            if (voiceViewModel.partialText.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = voiceViewModel.partialText,
+                    color = textColor.copy(0.6f),
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2
+                )
+            }
+
+            Spacer(modifier = Modifier.height(32.dp))
+
+            Button(
+                onClick = onCancel,
+                colors = ButtonDefaults.buttonColors(containerColor = Color.Red.copy(0.1f)),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Text("Cancel", color = Color.Red, fontSize = 14.sp)
             }
         }
     }
