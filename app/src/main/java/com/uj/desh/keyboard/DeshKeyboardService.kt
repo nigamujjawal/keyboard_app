@@ -45,6 +45,7 @@ class DeshKeyboardService : InputMethodService() {
     // Voice Typing
     private var voiceInputManager: VoiceInputManager? = null
     private lateinit var voiceViewModel: VoiceViewModel
+    private lateinit var promotedViewModel: PromotedSuggestionViewModel
 
     override fun onCreate() {
         super.onCreate()
@@ -57,10 +58,17 @@ class DeshKeyboardService : InputMethodService() {
             Log.e(TAG, "Failed to initialize lifecycleOwner: ${e.message}")
         }
 
-        inputLogicHandler = InputLogicHandler(this) { suggestions ->
-            currentSuggestions.clear()
-            currentSuggestions.addAll(suggestions)
-        }
+        promotedViewModel = PromotedSuggestionViewModel()
+        inputLogicHandler = InputLogicHandler(
+            context = this,
+            onUpdateSuggestions = { suggestions ->
+                currentSuggestions.clear()
+                currentSuggestions.addAll(suggestions)
+            },
+            onUpdateQuery = { query ->
+                promotedViewModel.searchQuery = query
+            }
+        )
 
         voiceViewModel = VoiceViewModel()
         voiceInputManager = VoiceInputManager(
@@ -133,7 +141,8 @@ class DeshKeyboardService : InputMethodService() {
                     suggestions = currentSuggestions,
                     onSuggestionClick = { suggestion -> inputLogicHandler.handleSuggestionSelection(suggestion) },
                     onCommitContent = { uri, desc, mime -> handleGifCommit(uri, desc, mime) },
-                    onMicClick = { handleVoiceClick() }
+                    onMicClick = { handleVoiceClick() },
+                    promotedViewModel = promotedViewModel
                 )
             }
         }
@@ -146,6 +155,7 @@ class DeshKeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         lifecycleOwner?.javaClass?.getMethod("onResume")?.invoke(lifecycleOwner)
         inputLogicHandler.setInputConnection(currentInputConnection)
+        promotedViewModel.currentPackageName = info?.packageName ?: ""
 
         window.window?.decorView?.let { decorView ->
             if (lifecycleOwner != null) {

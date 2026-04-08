@@ -11,7 +11,8 @@ import android.view.inputmethod.InputConnection
  */
 class InputLogicHandler(
     context: Context,
-    private val onUpdateSuggestions: (List<String>) -> Unit
+    private val onUpdateSuggestions: (List<String>) -> Unit,
+    private val onUpdateQuery: (String) -> Unit = {}
 ) {
     private val suggestionManager = SuggestionManager(context)
     private var currentInputConnection: InputConnection? = null
@@ -25,6 +26,7 @@ class InputLogicHandler(
         // Reset state on connection change
         composingText.clear()
         onUpdateSuggestions(emptyList())
+        onUpdateQuery("")
     }
 
     fun handleText(text: String) {
@@ -33,6 +35,7 @@ class InputLogicHandler(
                 composingText.append(text)
                 ic.setComposingText(composingText.toString(), 1)
                 updateSuggestions()
+                onUpdateQuery(composingText.toString())
             } else {
                 // If it's punctuation or a full word, commit the existing composing text first
                 commitWord()
@@ -51,6 +54,7 @@ class InputLogicHandler(
             currentInputConnection?.finishComposingText()
             composingText.clear()
             onUpdateSuggestions(emptyList())
+            onUpdateQuery("")
         }
     }
 
@@ -63,6 +67,7 @@ class InputLogicHandler(
                 currentInputConnection?.commitText("", 1)
             }
             updateSuggestions()
+            onUpdateQuery(composingText.toString())
         } else {
             currentInputConnection?.deleteSurroundingText(1, 0)
         }
@@ -82,6 +87,7 @@ class InputLogicHandler(
             ic.commitText(" ", 1)
             composingText.clear()
             onUpdateSuggestions(emptyList())
+            onUpdateQuery("")
         }
     }
 

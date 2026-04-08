@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -92,7 +94,8 @@ fun DeshKeyboardUIScreen(
     suggestions: List<String> = emptyList(),
     onSuggestionClick: (String) -> Unit = {},
     onCommitContent: (Uri, String, String) -> Unit = { _, _, _ -> },
-    onMicClick: () -> Unit = {}
+    onMicClick: () -> Unit = {},
+    promotedViewModel: PromotedSuggestionViewModel = remember { PromotedSuggestionViewModel() }
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -184,6 +187,19 @@ fun DeshKeyboardUIScreen(
             )
         }
         Column(modifier = Modifier.fillMaxWidth().background(if(themeUri!=null) Color.Transparent else themeBgColor), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            val promotedApps = promotedViewModel.getPromotedSuggestions()
+            if (promotedApps.isNotEmpty()) {
+                PromotedSuggestionsBar(
+                    viewModel = promotedViewModel,
+                    apps = promotedApps,
+                    textColor = textColor,
+                    onInstallClick = { url ->
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                    }
+                )
+            }
+
             GboardDynamicHeader(
                 suggestions = suggestions,
                 textColor = textColor,
@@ -1467,6 +1483,178 @@ fun VoiceRow(
             ) {
                 Text("Cancel", color = Color.Red, fontSize = 14.sp)
             }
+        }
+    }
+}
+
+// ── Promoted Suggestions UI ──────────────────────────────────────────────────
+
+@Composable
+fun PromotedSuggestionsBar(
+    viewModel: PromotedSuggestionViewModel,
+    apps: List<PromotedApp>,
+    textColor: Color,
+    onInstallClick: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color.Transparent)
+    ) {
+        // Expandable Header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .clickable { viewModel.isExpanded = !viewModel.isExpanded }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Customise these suggestions",
+                color = textColor.copy(0.7f),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Icon(
+                imageVector = if (viewModel.isExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                contentDescription = null,
+                tint = Color(0xFF00C853), // Green arrow as in screenshot
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        AnimatedVisibility(visible = viewModel.isExpanded) {
+            if (viewModel.searchQuery.isEmpty()) {
+                // Horizontal Cards (Image 3)
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(apps.size) { index ->
+                        PromotedAppCard(apps[index], textColor, onInstallClick)
+                    }
+                }
+            } else {
+                // Vertical List (Image 1 & 2)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                ) {
+                    apps.forEach { app ->
+                        PromotedAppItem(app, textColor, onInstallClick)
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            thickness = 0.5.dp,
+                            color = textColor.copy(0.05f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PromotedAppCard(app: PromotedApp, textColor: Color, onClick: (String) -> Unit) {
+    Column(
+        modifier = Modifier
+            .width(80.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(textColor.copy(0.03f))
+            .clickable { onClick(app.installUrl) }
+            .padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White)
+        ) {
+             AsyncImage(
+                model = app.iconUrl,
+                contentDescription = app.name,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = app.name,
+            color = textColor,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+fun PromotedAppItem(app: PromotedApp, textColor: Color, onClick: (String) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clickable { onClick(app.installUrl) }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.White)
+        ) {
+            AsyncImage(
+                model = app.iconUrl,
+                contentDescription = app.name,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit
+            )
+        }
+        
+        Spacer(modifier = Modifier.width(12.dp))
+        
+        Text(
+            text = app.name,
+            color = textColor,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Normal,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        if (app.name == "Cricbuzz" || app.name.contains("Bajaj")) {
+            // Install Button
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xFF00BFA5)) // Teal/Cyan install button
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    "Install",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        } else {
+            // Arrow Icon
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = textColor.copy(0.4f),
+                modifier = Modifier.size(18.dp).graphicsLayer(rotationZ = -45f)
+            )
         }
     }
 }
