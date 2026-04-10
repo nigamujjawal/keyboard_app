@@ -27,10 +27,14 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -151,6 +155,13 @@ fun CameraContent(
     var capturedGifUri by remember { mutableStateOf<Uri?>(null) }
     var isProcessing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // Camera flip animation
+    var flipRotation by remember { mutableStateOf(0f) }
+    val animatedFlipRotation by animateFloatAsState(
+        targetValue = flipRotation,
+        animationSpec = tween(durationMillis = 300),
+        label = "flipRotation"
+    )
 
     val cameraProviderFuture = remember { ProcessCameraProvider.getInstance(context) }
 
@@ -234,12 +245,36 @@ fun CameraContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Grid Icon
+                        // Camera Flip Button
                         Box(
-                            modifier = Modifier.size(50.dp).background(Color(0xFFE0E0E0), androidx.compose.foundation.shape.RoundedCornerShape(8.dp)),
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (lensFacing == CameraSelector.LENS_FACING_FRONT)
+                                        Color(0xFF1E1E1E)
+                                    else
+                                        Color(0xFF00C853)
+                                )
+                                .clickable(
+                                    enabled = !isCapturing && !isProcessing
+                                ) {
+                                    lensFacing = if (lensFacing == CameraSelector.LENS_FACING_FRONT)
+                                        CameraSelector.LENS_FACING_BACK
+                                    else
+                                        CameraSelector.LENS_FACING_FRONT
+                                    flipRotation += 180f
+                                },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.GridView, contentDescription = "Grid", tint = Color.Gray)
+                            Icon(
+                                imageVector = Icons.Default.FlipCameraAndroid,
+                                contentDescription = "Flip Camera",
+                                tint = Color.White,
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .rotate(animatedFlipRotation)
+                            )
                         }
 
                         // Send Button (Action Button)
