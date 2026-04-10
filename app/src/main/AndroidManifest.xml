@@ -7,6 +7,10 @@
     <uses-permission android:name="android.permission.BIND_INPUT_METHOD" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <uses-feature android:name="android.hardware.camera" />
+    <uses-feature android:name="android.hardware.camera.autofocus" />
 
     <application
         android:allowBackup="true"
@@ -47,6 +51,14 @@
             android:name=".ui.activities.HomeActivity"
             android:exported="false"
             android:label="Desh Hindi Keyboard"
+            android:theme="@style/Theme.Desh" />
+        <activity
+            android:name=".keyboard.GifCaptureActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:taskAffinity=".gifcapture"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
             android:theme="@style/Theme.Desh" />
         <service
             android:name=".keyboard.DeshKeyboardService"

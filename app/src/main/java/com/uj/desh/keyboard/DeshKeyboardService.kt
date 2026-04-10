@@ -1,5 +1,9 @@
 package com.uj.desh.keyboard
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.inputmethodservice.InputMethodService
 import android.util.Log
 import android.os.Build
@@ -31,6 +35,11 @@ private const val TAG = "DeshKeyboard"
 
 class DeshKeyboardService : InputMethodService() {
 
+    companion object {
+        @Volatile
+        var instance: DeshKeyboardService? = null
+    }
+
     private var lifecycleOwner: Any? = null
     private val viewModelStoreOwner = object : ViewModelStoreOwner {
         override val viewModelStore = ViewModelStore()
@@ -47,8 +56,73 @@ class DeshKeyboardService : InputMethodService() {
     private lateinit var voiceViewModel: VoiceViewModel
     private lateinit var promotedViewModel: PromotedSuggestionViewModel
 
+    private var pendingGifUri: Uri? = null
+    private var pendingGifDesc: String? = null
+
+    private val gifResultReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == "com.uj.desh.GIF_READY" || SharedState.isNewGifAvailable) {
+                val uri: Uri? = intent?.data ?: SharedState.pendingGifUri
+                if (uri != null) {
+                    processIncomingGif(uri)
+                }
+            }
+        }
+    }
+
+    private fun processIncomingGif(uri: Uri) {
+        Log.i(TAG, "!!! PROCESSING INCOMING GIF: $uri !!!")
+        
+        scope.launch(Dispatchers.IO) {
+            try {
+                val file = if (uri.scheme == "file") File(uri.path ?: "") else null
+
+                val sharedFile = File(cacheDir, "shared_gif.gif")
+                
+                if (file != null && file.exists()) {
+                    file.inputStream().use { input ->
+                        FileOutputStream(sharedFile).use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                } else if (uri.scheme == "content") {
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(sharedFile).use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                }
+
+                Log.i(TAG, "GIF copied to shared cache: ${sharedFile.length()} bytes")
+
+                val sharedUri = FileProvider.getUriForFile(
+                    this@DeshKeyboardService,
+                    "com.uj.desh.fileprovider",
+                    sharedFile
+                )
+
+                withContext(Dispatchers.Main) {
+                    if (currentInputConnection != null) {
+                        // Keyboard is active - commit immediately
+                        Log.i(TAG, "InputConnection available - committing now!")
+                        commitLocalGif(sharedUri, "Captured GIF")
+                    } else {
+                        // Keyboard is behind camera - store as pending, will auto-send on next focus
+                        Log.i(TAG, "InputConnection null - storing as pending GIF")
+                        pendingGifUri = sharedUri
+                        pendingGifDesc = "Captured GIF"
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to process GIF: ${e.message}")
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        instance = this
+        FileManager.cleanTempGifs(this)
         // Initialize lifecycleOwner here - try-catch for safety
         try {
             lifecycleOwner = Class.forName("com.uj.desh.keyboard.KeyboardLifecycleOwner")
@@ -71,6 +145,17 @@ class DeshKeyboardService : InputMethodService() {
         )
 
         voiceViewModel = VoiceViewModel()
+        
+        // Register the receiver for captured GIFs - streamlined registration
+        val gifFilter = IntentFilter("com.uj.desh.GIF_READY")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(gifResultReceiver, gifFilter, RECEIVER_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(gifResultReceiver, gifFilter)
+        }
+        Log.i(TAG, "!!! GIF communication system initialized !!!")
+
         voiceInputManager = VoiceInputManager(
             context = this,
             onResult = { result ->
@@ -100,6 +185,8 @@ class DeshKeyboardService : InputMethodService() {
                 }
             }
         }
+
+        // Duplicate registration removed
     }
 
     override fun onCreateInputView(): View {
@@ -142,6 +229,7 @@ class DeshKeyboardService : InputMethodService() {
                     onSuggestionClick = { suggestion -> inputLogicHandler.handleSuggestionSelection(suggestion) },
                     onCommitContent = { uri, desc, mime -> handleGifCommit(uri, desc, mime) },
                     onMicClick = { handleVoiceClick() },
+                    onCreateGifClick = { launchGifCapture() },
                     promotedViewModel = promotedViewModel
                 )
             }
@@ -156,6 +244,40 @@ class DeshKeyboardService : InputMethodService() {
         lifecycleOwner?.javaClass?.getMethod("onResume")?.invoke(lifecycleOwner)
         inputLogicHandler.setInputConnection(currentInputConnection)
         promotedViewModel.currentPackageName = info?.packageName ?: ""
+
+        // Bulletproof Check: Use SharedPreferences to recover GIF if process was killed
+        val prefs = getSharedPreferences("gif_prefs", MODE_PRIVATE)
+        val hasNewGif = prefs.getBoolean("has_new_gif", false) || SharedState.isNewGifAvailable
+        
+        if (hasNewGif) {
+            val uriStr = prefs.getString("latest_gif_uri", null) ?: SharedState.pendingGifUri?.toString()
+            
+            // Clear storage immediately
+            prefs.edit().apply {
+                putBoolean("has_new_gif", false)
+                remove("latest_gif_uri")
+                apply()
+            }
+            SharedState.isNewGifAvailable = false
+            SharedState.pendingGifUri = null
+
+            if (uriStr != null) {
+                val uri = Uri.parse(uriStr)
+                Log.i(TAG, "!!! Pending GIF detected on keyboard show - processing immediately !!!")
+                scope.launch {
+                    delay(200) // Short delay to let keyboard fully attach its InputConnection
+                    processIncomingGif(uri)
+                }
+            }
+        }
+
+        // Process existing local pending GIF (legacy fallback)
+        pendingGifUri?.let { uri ->
+            Log.d(TAG, "Processing local pending GIF on focus return")
+            commitLocalGif(uri, pendingGifDesc ?: "GIF")
+            pendingGifUri = null
+            pendingGifDesc = null
+        }
 
         window.window?.decorView?.let { decorView ->
             if (lifecycleOwner != null) {
@@ -176,19 +298,50 @@ class DeshKeyboardService : InputMethodService() {
         inputLogicHandler.setInputConnection(null)
     }
 
-    private fun handleGifCommit(remoteUri: Uri, description: String, mimeType: String) {
+    private fun commitLocalGif(localUri: Uri, description: String) {
         val ic = currentInputConnection ?: return
         val editorInfo = currentInputEditorInfo ?: return
 
-        // Check MIME type support (API 25+), fallback to true for lower API levels
-        val mimeTypes = if (Build.VERSION.SDK_INT >= 25) {
-            editorInfo.contentMimeTypes
-        } else {
-            null
+        try {
+            // Debug: Show what the app supports
+            val mimeTypes = if (Build.VERSION.SDK_INT >= 25) editorInfo.contentMimeTypes else null
+            Log.d(TAG, "Editor supports: ${mimeTypes?.joinToString()}")
+            
+            // Explicitly grant permission to the target app
+            val targetPackage = editorInfo.packageName
+            if (targetPackage != null) {
+                grantUriPermission(targetPackage, localUri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                Log.d(TAG, "Granted URI permission to $targetPackage")
+            }
+
+            val contentInfo = InputContentInfoCompat(
+                localUri,
+                ClipDescription(description, arrayOf("image/gif")),
+                null
+            )
+
+            InputConnectionCompat.commitContent(
+                ic,
+                editorInfo,
+                contentInfo,
+                InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
+                null
+            )
+            Log.d(TAG, "✅ Local GIF committed successfully: $localUri")
+        } catch (e: Exception) {
+            Log.e(TAG, "❌ Failed to commit GIF: ${e.message}")
+            Toast.makeText(this, "GIF send failed: ${e.message}", Toast.LENGTH_LONG).show()
         }
+    }
+
+    @Suppress("UNUSED_PARAMETER")
+    private fun handleGifCommit(remoteUri: Uri, description: String, mimeType: String) {
+        val editorInfo = currentInputEditorInfo ?: return
+
+        // Check MIME type support
+        val mimeTypes = if (Build.VERSION.SDK_INT >= 25) editorInfo.contentMimeTypes else null
         val supported = mimeTypes?.any { it.contains("gif", true) || it.contains("image", true) } ?: true
         if (!supported) {
-            Log.e(TAG, "Target app does not support GIF input")
             Toast.makeText(this, "GIFs not supported here", Toast.LENGTH_SHORT).show()
             return
         }
@@ -197,7 +350,6 @@ class DeshKeyboardService : InputMethodService() {
 
         scope.launch(Dispatchers.IO) {
             try {
-                // Download GIF to cache
                 val cacheFile = File(cacheDir, "shared_gif.gif")
                 URL(remoteUri.toString()).openStream().use { input ->
                     FileOutputStream(cacheFile).use { output ->
@@ -211,24 +363,21 @@ class DeshKeyboardService : InputMethodService() {
                     cacheFile
                 )
 
-                val contentInfo = InputContentInfoCompat(
-                    localUri,
-                    ClipDescription(description, arrayOf(mimeType)),
-                    null
-                )
-
-                InputConnectionCompat.commitContent(
-                    ic,
-                    editorInfo,
-                    contentInfo,
-                    InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
-                    null
-                )
-                Log.d(TAG, "✅ GIF committed successfully")
+                withContext(Dispatchers.Main) {
+                    commitLocalGif(localUri, description)
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Error committing GIF: ${e.message}", e)
             }
         }
+    }
+
+    private fun launchGifCapture() {
+        val intent = Intent(this, GifCaptureActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+        }
+        startActivity(intent)
     }
 
 
@@ -247,6 +396,10 @@ class DeshKeyboardService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        instance = null
+        try {
+            unregisterReceiver(gifResultReceiver)
+        } catch (e: Exception) {}
         voiceInputManager?.destroy()
         scope.cancel()
         lifecycleOwner?.javaClass?.getMethod("onDestroy")?.invoke(lifecycleOwner)

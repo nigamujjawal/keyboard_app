@@ -75,8 +75,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButton
+import coil.request.ImageRequest
 
-// Removed external TranslateLanguage import to fix build errors.
+import com.google.mlkit.nl.translate.TranslateLanguage
 // ── Gboard Style Design Tokens ──────────────────────────────────────────────
 private val GboardLightKey     = Color(0xFFFFFFFF)
 private val GboardLightFuncKey = Color(0xFFDADCE0)
@@ -95,6 +97,7 @@ fun DeshKeyboardUIScreen(
     onSuggestionClick: (String) -> Unit = {},
     onCommitContent: (Uri, String, String) -> Unit = { _, _, _ -> },
     onMicClick: () -> Unit = {},
+    onCreateGifClick: () -> Unit = {},
     promotedViewModel: PromotedSuggestionViewModel = remember { PromotedSuggestionViewModel() }
 ) {
     val context = LocalContext.current
@@ -146,6 +149,20 @@ fun DeshKeyboardUIScreen(
     val glidePath = remember { mutableStateListOf<Offset>() }
     val keyPos = remember { mutableMapOf<String, Rect>() }
     val swipedChars = remember { mutableStateListOf<String>() }
+    
+    // Performance: Optimize Glide Typing by limiting point frequency
+    val glideSensitivity = 10f // px
+    fun addGlidePoint(offset: Offset) {
+        if (glidePath.isEmpty()) {
+            glidePath.add(offset)
+        } else {
+            val last = glidePath.last()
+            val dist = (offset.x - last.x) * (offset.x - last.x) + (offset.y - last.y) * (offset.y - last.y)
+            if (dist > glideSensitivity * glideSensitivity) {
+                glidePath.add(offset)
+            }
+        }
+    }
     val triggerFeedback = {
         if (settings.vibrateOnKey) {
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -226,19 +243,23 @@ fun DeshKeyboardUIScreen(
             )
 
             // Hide Emoji Row when an active sub-feature is being used to save space
-            if (activeFeature == "Main" && !isGridMenu && !isNumberPad) {
-                QuickEmojiRow(textColor, onKeyPress, onMoreEmoji = { isEmoji = true; isSymbols = false; isGridMenu = false; isNumberPad = false; activeFeature = "Main" })
+            if (activeFeature == "Main" && !isGridMenu && !isNumberPad && !isEmoji && !isSymbols) {
+                QuickEmojiRow(textColor, onKeyPress, onMoreEmoji = { 
+                    isEmoji = true; isSymbols = false; isGridMenu = false; isNumberPad = false; activeFeature = "Main" 
+                })
             }
 
             Box(modifier = Modifier.padding(horizontal = 4.dp).pointerInput(Unit) {
-                detectDragGestures(onDragStart = { glidePath.clear(); swipedChars.clear(); glidePath.add(it) }, onDrag = { change, _ ->
-                    change.consume(); glidePath.add(change.position)
+                detectDragGestures(onDragStart = { glidePath.clear(); swipedChars.clear(); addGlidePoint(it) }, onDrag = { change, _ ->
+                    change.consume()
+                    val pos = change.position
+                    addGlidePoint(pos)
+                    
+                    // Optimization: Only check the key if we moved far enough or it's a new point
                     keyPos.forEach { (txt, rect) ->
-                        if (rect.contains(change.position)) {
-                            // Only add if the touch is relatively close to the center of the key
-                            val distToCenter = ((change.position.x - rect.center.x) * (change.position.x - rect.center.x) + 
-                                               (change.position.y - rect.center.y) * (change.position.y - rect.center.y))
-                            // 25dp squared as a threshold (approx 5dp radius)
+                        if (rect.contains(pos)) {
+                            val distToCenter = ((pos.x - rect.center.x) * (pos.x - rect.center.x) + 
+                                               (pos.y - rect.center.y) * (pos.y - rect.center.y))
                             if (distToCenter < 1200f) { 
                                 if (swipedChars.isEmpty() || swipedChars.last() != txt) {
                                     swipedChars.add(txt); triggerFeedback()
@@ -359,7 +380,8 @@ fun DeshKeyboardUIScreen(
                                 textColor = textColor,
                                 onItemClick = { uri, desc -> onCommitContent(uri, desc, "image/gif") },
                                 onBack = { activeFeature = "Main"; isGridMenu = true },
-                                imageLoader = gifImageLoader
+                                imageLoader = gifImageLoader,
+                                onCreateGif = onCreateGifClick
                             )
                             "ThemePicker" -> ThemePickerKeyboard(
                                 onThemeSelect = { themeName, imageUri ->
@@ -379,7 +401,13 @@ fun DeshKeyboardUIScreen(
                                 context = context,
                                 funcKeyColor = themeFuncKeyColor
                             )
-                            "Emoji" -> EmojiKeyboard(onKeyPress, { isEmoji = false }, textColor, themeFuncKeyColor, triggerFeedback)
+                            "Emoji" -> EmojiKeyboard(
+                                onEmojiPress = onKeyPress,
+                                onBack = { isEmoji = false },
+                                textColor = textColor,
+                                funcKeyColor = themeFuncKeyColor,
+                                onFeedback = triggerFeedback
+                            )
                             "Symbols" -> SymbolsKeyboard(onKeyPress, onDelete, onSpace, { isSymbols = false }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, showBorders = showKeyBorders)
                             else -> {
                                 when {
@@ -599,39 +627,55 @@ fun EmojiKeyboard(
     var selectedCategory by remember { mutableStateOf(EmojiData.categories.keys.first()) }
 
     Column(modifier = Modifier.fillMaxWidth().height(260.dp).padding(4.dp)) {
-        // Category Tabs
         Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            EmojiData.categories.keys.forEach { category ->
-                val isSelected = category == selectedCategory
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (isSelected) GboardTeal.copy(0.15f) else Color.Transparent)
-                        .clickable { selectedCategory = category; onFeedback() }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        category,
-                        color = if (isSelected) GboardTeal else textColor.copy(0.6f),
-                        fontSize = 13.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                    )
+            Row(
+                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                EmojiData.categories.keys.forEach { category ->
+                    val isSelected = category == selectedCategory
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isSelected) GboardTeal.copy(0.15f) else Color.Transparent)
+                            .clickable { selectedCategory = category; onFeedback() }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            category,
+                            color = if (isSelected) GboardTeal else textColor.copy(0.6f),
+                            fontSize = 13.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                        )
+                    }
                 }
+            }
+            // Close button (Cross)
+            IconButton(
+                onClick = { onFeedback(); onBack() },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    Icons.Default.Close,
+                    null,
+                    tint = textColor.copy(0.6f),
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
 
         // Emoji Grid
         Box(modifier = Modifier.weight(1f)) {
-            val emojis = EmojiData.categories[selectedCategory] ?: emptyList()
+            val emojis = remember(selectedCategory) { EmojiData.categories[selectedCategory] ?: emptyList() }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(8),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                items(emojis.size) { index ->
+                items(emojis.size, key = { index -> "${selectedCategory}_$index" }) { index ->
                     val emoji = emojis[index]
                     Box(
                         modifier = Modifier
@@ -670,9 +714,10 @@ fun SymbolsKeyboard(onKeyPress: (String) -> Unit, onDelete: () -> Unit, onSpace:
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { r2.forEach { k -> GboardKey(k, "", Modifier.weight(1f), { onKeyPress(k) }, keyColor, textColor, onFeedback, showBorders = showBorders) } }
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { r3.forEach { k -> GboardKey(k, "", Modifier.weight(1f), { onKeyPress(k) }, keyColor, textColor, onFeedback, showBorders = showBorders) } }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            GboardFuncKey(Modifier.weight(1.5f), { onFeedback(); onBack() }, funcKeyColor, showBorders = showBorders) { Text("ABC", fontSize = 14.sp, color = textColor) }
-            GboardKey("", "space", Modifier.weight(5f), { onSpace() }, keyColor, textColor, onFeedback, showBorders = showBorders)
-            GboardFuncKey(Modifier.weight(1.5f), { onFeedback(); onDelete() }, funcKeyColor, true, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor) }
+            GboardFuncKey(Modifier.weight(1.4f), { onFeedback(); onBack() }, funcKeyColor, showBorders = showBorders) { Text("ABC", fontSize = 14.sp, color = textColor) }
+            GboardKey("", "space", Modifier.weight(4.2f), { onSpace() }, keyColor, textColor, onFeedback, showBorders = showBorders)
+            GboardFuncKey(Modifier.weight(1f), { onFeedback(); onBack() }, funcKeyColor, showBorders = showBorders) { Icon(Icons.Default.Close, null, tint = textColor, modifier = Modifier.size(18.dp)) }
+            GboardFuncKey(Modifier.weight(1.4f), { onFeedback(); onDelete() }, funcKeyColor, true, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor) }
         }
     }
 }
@@ -1218,7 +1263,8 @@ fun GifKeyboard(
     textColor: Color,
     onItemClick: (Uri, String) -> Unit,
     onBack: () -> Unit,
-    imageLoader: ImageLoader
+    imageLoader: ImageLoader,
+    onCreateGif: () -> Unit = {}
 ) {
     var searchQuery by remember { mutableStateOf("") }
     val gifUrls = remember { mutableStateListOf<Pair<String, String>>() }
@@ -1249,11 +1295,19 @@ fun GifKeyboard(
                         val obj = results.getJSONObject(i)
                         val media = obj.getJSONArray("media")
                         if (media.length() > 0) {
-                            val formatObj = media.getJSONObject(0)
-                            if (formatObj.has("tinygif")) {
-                                val url = formatObj.getJSONObject("tinygif").getString("url")
+                            val formats = media.getJSONObject(0)
+                            // Try multiple formats: tinygif is best for previews, otherwise gif
+                            val url = when {
+                                formats.has("tinygif") -> formats.getJSONObject("tinygif").getString("url")
+                                formats.has("gif") -> formats.getJSONObject("gif").getString("url")
+                                formats.has("nanogif") -> formats.getJSONObject("nanogif").getString("url")
+                                else -> null
+                            }
+                            
+                            if (url != null) {
                                 val desc = obj.optString("content_description", "Gif")
                                 newGifs.add(url to desc)
+                                Log.d("GifKeyboard", "Added GIF: $url")
                             }
                         }
                     }
@@ -1309,6 +1363,13 @@ fun GifKeyboard(
 
             // --- Powered by Tenor ---
             Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                Icons.Default.CameraAlt,
+                "Create GIF",
+                tint = GboardTeal,
+                modifier = Modifier.size(20.dp).clickable { onCreateGif() }
+            )
+            Spacer(modifier = Modifier.width(8.dp))
             Text("Tenor", color = textColor.copy(0.4f), fontSize = 9.sp)
         }
         if (isLoading && gifUrls.isEmpty()) {
@@ -1345,7 +1406,10 @@ fun GifKeyboard(
                         contentAlignment = Alignment.Center
                     ) {
                         AsyncImage(
-                            model = url,
+                            model = ImageRequest.Builder(LocalContext.current)
+                                .data(url)
+                                .crossfade(true)
+                                .build(),
                             contentDescription = desc,
                             imageLoader = imageLoader,
                             contentScale = ContentScale.Crop,
