@@ -75,9 +75,19 @@ class InputLogicHandler(
 
     fun handleEnter() {
         commitWord()
-        currentInputConnection?.run {
-            sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
-            sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+        currentInputConnection?.let { ic ->
+            // In most messaging apps like WhatsApp, KEYCODE_ENTER often works 
+            // if we send it twice or combined with an editor action.
+            
+            // 1. Try default editor action
+            ic.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND)
+            ic.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_GO)
+            ic.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
+            ic.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_UNSPECIFIED)
+            
+            // 2. Fallback to Enter keys
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
         }
     }
 

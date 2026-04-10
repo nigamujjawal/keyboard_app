@@ -64,6 +64,7 @@ dependencies {
     implementation(libs.androidx.savedstate)
     implementation("io.coil-kt:coil-compose:2.5.0")
     implementation("io.coil-kt:coil-gif:2.5.0")
+    implementation("com.google.android.gms:play-services-location:21.0.1")
 
     // CameraX
     implementation(libs.androidx.camera.core)

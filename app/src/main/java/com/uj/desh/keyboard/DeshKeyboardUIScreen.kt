@@ -98,6 +98,7 @@ fun DeshKeyboardUIScreen(
     onCommitContent: (Uri, String, String) -> Unit = { _, _, _ -> },
     onMicClick: () -> Unit = {},
     onCreateGifClick: () -> Unit = {},
+    onShareLocationClick: () -> Unit = {},
     promotedViewModel: PromotedSuggestionViewModel = remember { PromotedSuggestionViewModel() }
 ) {
     val context = LocalContext.current
@@ -346,6 +347,7 @@ fun DeshKeyboardUIScreen(
                                         "Emoji" -> { isEmoji = true; isSymbols = false; isNumberPad = false }
                                         "Number Pad" -> { isNumberPad = true; isEmoji = false; isSymbols = false }
                                         "Themes" -> { activeFeature = "Themes"; isGridMenu = false }
+                                        "Share Location" -> { onShareLocationClick() }
                                         "GIF", "Text Sticker", "Translate" -> { activeFeature = section; isGridMenu = false }
                                     }
                                 },
@@ -952,7 +954,7 @@ fun GridMenuKeyboard(
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             val features = listOf(
-                "Text Sticker" to Icons.Default.ChatBubbleOutline,
+                "Share Location" to Icons.Default.LocationOn,
                 "Emoji" to Icons.Default.EmojiEmotions,
                 "GIF" to Icons.Default.Gif,
                 "Translate" to Icons.Default.Translate,

@@ -55,9 +55,20 @@ class DeshKeyboardService : InputMethodService() {
     private var voiceInputManager: VoiceInputManager? = null
     private lateinit var voiceViewModel: VoiceViewModel
     private lateinit var promotedViewModel: PromotedSuggestionViewModel
+    private lateinit var locationViewModel: LocationViewModel
+    private lateinit var locationRepository: LocationRepository
 
     private var pendingGifUri: Uri? = null
     private var pendingGifDesc: String? = null
+    private var pendingLocationMessage: String? = null
+
+    private val locationReadyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == "com.uj.desh.LOCATION_READY") {
+                handleShareLocation()
+            }
+        }
+    }
 
     private val gifResultReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -146,6 +157,9 @@ class DeshKeyboardService : InputMethodService() {
 
         voiceViewModel = VoiceViewModel()
         
+        locationRepository = LocationRepository(this)
+        locationViewModel = LocationViewModel(locationRepository)
+        
         // Register the receiver for captured GIFs - streamlined registration
         val gifFilter = IntentFilter("com.uj.desh.GIF_READY")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -154,6 +168,15 @@ class DeshKeyboardService : InputMethodService() {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             registerReceiver(gifResultReceiver, gifFilter)
         }
+        
+        val locFilter = IntentFilter("com.uj.desh.LOCATION_READY")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(locationReadyReceiver, locFilter, RECEIVER_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(locationReadyReceiver, locFilter)
+        }
+        Log.i(TAG, "!!! Location system initialized !!!")
         Log.i(TAG, "!!! GIF communication system initialized !!!")
 
         voiceInputManager = VoiceInputManager(
@@ -230,6 +253,7 @@ class DeshKeyboardService : InputMethodService() {
                     onCommitContent = { uri, desc, mime -> handleGifCommit(uri, desc, mime) },
                     onMicClick = { handleVoiceClick() },
                     onCreateGifClick = { launchGifCapture() },
+                    onShareLocationClick = { handleShareLocation() },
                     promotedViewModel = promotedViewModel
                 )
             }
@@ -277,6 +301,18 @@ class DeshKeyboardService : InputMethodService() {
             commitLocalGif(uri, pendingGifDesc ?: "GIF")
             pendingGifUri = null
             pendingGifDesc = null
+        }
+
+        // Process pending location message
+        pendingLocationMessage?.let { message ->
+            Log.d(TAG, "Processing pending location message on focus return")
+            scope.launch {
+                delay(300) // Give more time for IC to stabilize
+                inputLogicHandler.handleText(message)
+                delay(100)
+                inputLogicHandler.handleEnter()
+            }
+            pendingLocationMessage = null
         }
 
         window.window?.decorView?.let { decorView ->
@@ -380,6 +416,33 @@ class DeshKeyboardService : InputMethodService() {
         startActivity(intent)
     }
 
+    private fun handleShareLocation() {
+        locationViewModel.shareLocation(
+            context = this,
+            onLocationFetched = { message ->
+                val ic = currentInputConnection
+                if (ic != null) {
+                    inputLogicHandler.handleText(message)
+                    scope.launch {
+                        delay(200)
+                        inputLogicHandler.handleEnter()
+                    }
+                } else {
+                    // Keyboard is likely hidden due to permission activity
+                    Log.d(TAG, "IC is null, storing location message as pending")
+                    pendingLocationMessage = message
+                }
+            },
+            onPermissionRequired = {
+                val intent = Intent(this, PermissionRequestActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                }
+                startActivity(intent)
+            }
+        )
+    }
+
 
     private fun handleVoiceClick() {
         if (voiceViewModel.voiceState == VoiceInputManager.VoiceState.LISTENING) {
@@ -399,6 +462,7 @@ class DeshKeyboardService : InputMethodService() {
         instance = null
         try {
             unregisterReceiver(gifResultReceiver)
+            unregisterReceiver(locationReadyReceiver)
         } catch (e: Exception) {}
         voiceInputManager?.destroy()
         scope.cancel()
