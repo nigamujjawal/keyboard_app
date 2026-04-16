@@ -34,6 +34,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -45,8 +46,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Shadow
 import com.uj.desh.ui.activities.SettingsActivity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -55,29 +58,23 @@ import org.json.JSONObject
 import java.net.URL
 import java.net.URLEncoder
 import coil.compose.AsyncImage
-import coil.ImageLoader
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
+import android.view.animation.Interpolator
+import android.view.animation.OvershootInterpolator
 import android.os.Build
 import android.content.SharedPreferences
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.core.net.toUri
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButton
+import coil.ImageLoader
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
-
 import com.google.mlkit.nl.translate.TranslateLanguage
 // ── Gboard Style Design Tokens ──────────────────────────────────────────────
 private val GboardLightKey     = Color(0xFFFFFFFF)
@@ -99,8 +96,17 @@ fun DeshKeyboardUIScreen(
     onMicClick: () -> Unit = {},
     onCreateGifClick: () -> Unit = {},
     onShareLocationClick: () -> Unit = {},
-    promotedViewModel: PromotedSuggestionViewModel = remember { PromotedSuggestionViewModel() }
+    promotedViewModel: PromotedSuggestionViewModel = remember { PromotedSuggestionViewModel() },
+    textStickerViewModel: TextStickerViewModel = remember { TextStickerViewModel() },
+    isTextStickerActive: Boolean = false,
+    onTextStickerToggle: (Boolean) -> Unit = {},
+    shayariViewModel: ShayariViewModel = remember { ShayariViewModel() },
+    jokesViewModel: JokesViewModel = remember { JokesViewModel() },
+    clipboardHistoryViewModel: ClipboardHistoryViewModel? = null,
+    recentEmojiViewModel: RecentEmojiViewModel? = null
 ) {
+
+
     val context = LocalContext.current
     val view = LocalView.current
     val settings = remember { KeyboardSettings(context) }
@@ -109,6 +115,7 @@ fun DeshKeyboardUIScreen(
     val handwritingManager = remember { HandwritingManager().apply { initialize() } }
     val translationManager = remember { TranslationManager() }
     val voiceViewModel: VoiceViewModel = remember { VoiceViewModel() }
+    val fontViewModel: FontViewModel = remember { FontViewModel() }
 
 
     var currentLayout by remember { mutableStateOf(settings.selectedLayout) }
@@ -126,6 +133,8 @@ fun DeshKeyboardUIScreen(
     var translationInput by remember { mutableStateOf("") }
     var translationResult by remember { mutableStateOf("") }
     
+    val stickerViewModel: StickerViewModel = remember { StickerViewModel() }
+
     val gifImageLoader = remember {
         ImageLoader.Builder(context)
             .components {
@@ -172,12 +181,20 @@ fun DeshKeyboardUIScreen(
             audioManager.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
         }
     }
+    val cycleLayout = {
+        val next = when {
+            currentLayout.contains("abc", true) -> "\u0905\u0915\u094D\u0937\u0930"
+            currentLayout.contains("\u0905\u0915\u094D\u0937\u0930", true) -> "English"
+            else -> "abc \u2192 \u0939\u093F\u0902\u0926\u0940" 
+        }
+        settings.selectedLayout = next; currentLayout = next 
+    }
     DisposableEffect(Unit) {
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
-            if (key == "selected_layout") currentLayout = p.getString(key, "English") ?: "English"
-            if (key == "selected_theme") selectedTheme = p.getString(key, "Light") ?: "Light"
-            if (key == "background_image_uri") themeUri = p.getString(key, null)
-            if (key == "show_key_borders") showKeyBorders = p.getBoolean(key, true)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { p: SharedPreferences?, key: String? ->
+            if (key == "selected_layout") currentLayout = p?.getString(key, "English") ?: "English"
+            if (key == "selected_theme") selectedTheme = p?.getString(key, "Light") ?: "Light"
+            if (key == "background_image_uri") themeUri = p?.getString(key, null)
+            if (key == "show_key_borders") showKeyBorders = p?.getBoolean(key, true) ?: true
         }
         val p = context.getSharedPreferences("keyboard_settings", Context.MODE_PRIVATE)
         p.registerOnSharedPreferenceChangeListener(listener)
@@ -205,6 +222,7 @@ fun DeshKeyboardUIScreen(
             )
         }
         Column(modifier = Modifier.fillMaxWidth().background(if(themeUri!=null) Color.Transparent else themeBgColor), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            // Stickers are now integrated into GboardDynamicHeader
             val promotedApps = promotedViewModel.getPromotedSuggestions()
             if (promotedApps.isNotEmpty()) {
                 PromotedSuggestionsBar(
@@ -212,7 +230,7 @@ fun DeshKeyboardUIScreen(
                     apps = promotedApps,
                     textColor = textColor,
                     onInstallClick = { url ->
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        val intent = Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         context.startActivity(intent)
                     }
                 )
@@ -226,9 +244,19 @@ fun DeshKeyboardUIScreen(
                 isVoiceActive = activeFeature == "Voice",
                 onGridToggle = { isGridMenu = !isGridMenu },
                 onStickers = { activeFeature = "Stickers"; isGridMenu = false; isEmoji = false; isSymbols = false; isNumberPad = false },
+                onStickerClick = { style ->
+                    android.widget.Toast.makeText(context, "Step 1: UI Received", android.widget.Toast.LENGTH_SHORT).show()
+                    textStickerViewModel.createTextSticker(context, style) { uri ->
+                        android.widget.Toast.makeText(context, "Step 2: File Created", android.widget.Toast.LENGTH_SHORT).show()
+                        onCommitContent(uri, "Desh Sticker", "image/webp")
+                    }
+                },
                 onClipboard = { activeFeature = "Clipboard"; isGridMenu = false; isEmoji = false; isSymbols = false; isNumberPad = false },
                 onTranslate = { activeFeature = "Translate"; isGridMenu = false; isEmoji = false; isSymbols = false; isNumberPad = false },
                 onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+                fontViewModel = fontViewModel,
+                isTextStickerActive = isTextStickerActive,
+                onTextStickerToggle = onTextStickerToggle,
                 onMic = { 
                     if (activeFeature == "Voice") {
                         activeFeature = "Main"
@@ -242,6 +270,16 @@ fun DeshKeyboardUIScreen(
                     onMicClick() 
                 }
             )
+
+            // Font selection strip
+            AnimatedVisibility(
+                visible = fontViewModel.isFontStripVisible && !isGridMenu && suggestions.isEmpty(),
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                FontSelectionStrip(fontViewModel, textColor)
+            }
+
 
             // Hide Emoji Row when an active sub-feature is being used to save space
             if (activeFeature == "Main" && !isGridMenu && !isNumberPad && !isEmoji && !isSymbols) {
@@ -286,7 +324,6 @@ fun DeshKeyboardUIScreen(
                             isGridMenu -> "Grid"
                             isNumberPad -> "NumberPad"
                             activeFeature == "Stickers" -> "Stickers"
-                            activeFeature == "Text Sticker" -> "TextStickers"
                             activeFeature == "GIF" -> "GIFs"
                             activeFeature == "Themes" -> "ThemePicker"
                             activeFeature == "Clipboard" -> "Clipboard"
@@ -294,23 +331,20 @@ fun DeshKeyboardUIScreen(
                             isEmoji -> "Emoji"
                             isSymbols -> "Symbols"
                             activeFeature == "Voice" -> "Voice"
+                            activeFeature == "Shayari" -> "Shayari"
+                            activeFeature == "Jokes" -> "Jokes"
                             else -> currentLayout
                         },
-                        transitionSpec = { fadeIn(tween(150)).togetherWith(fadeOut(tween(150))) }
+                        transitionSpec = {
+                            if (targetState == "Grid" || initialState == "Grid") {
+                                (fadeIn(tween(250)) + scaleIn(initialScale = 0.95f)).togetherWith(fadeOut(tween(150)))
+                            } else {
+                                (fadeIn(tween(200)) + slideInVertically(initialOffsetY = { it / 10 }, animationSpec = tween(200, easing = LinearOutSlowInEasing))).togetherWith(fadeOut(tween(150)))
+                            }
+                        },
+                        label = "keyboard_context"
                     ) { state ->
                         when (state) {
-                            "Stickers" -> StickerKeyboard(
-                                textColor = textColor,
-                                onStickerClick = { uri, desc -> onCommitContent(uri, desc, "image/gif") },
-                                onBack = { activeFeature = "Main" }
-                            )
-                            "TextStickers" -> FeaturePlaceholderScreen(
-                                "Text Stickers",
-                                Icons.Default.ChatBubbleOutline,
-                                textColor,
-                                { activeFeature = "Main"; isGridMenu = true },
-                                themeFuncKeyColor
-                            )
                             "Translate" -> TranslationKeyboard(
                                 inputText = translationInput,
                                 resultText = translationResult,
@@ -340,15 +374,55 @@ fun DeshKeyboardUIScreen(
                                     }
                                 }
                             )
+                            "Stickers" -> StickerKeyboard(
+                                textColor = textColor,
+                                onStickerClick = { uri, desc -> onCommitContent(uri, desc, "image/gif") },
+                                onBack = { activeFeature = "Main" },
+                                viewModel = stickerViewModel
+                            )
+                            "TextStickers" -> {
+                                when (currentLayout) {
+                                    "\u0905\u0915\u094D\u0937\u0930" -> AksharKeyboard({ txt -> onKeyPress(fontViewModel.applyFont(txt)) }, onDelete, onSpace, onEnter, { isSymbols = true; isEmoji = false }, cycleLayout, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, { isEmoji = true; isSymbols = false }, showBorders = showKeyBorders, fontViewModel = fontViewModel)
+                                    else -> EnglishKeyboard(
+                                        onKeyPress = { txt -> onKeyPress(fontViewModel.applyFont(txt)) },
+                                        isShiftActive = isShiftActive,
+                                        onShiftChange = { isShiftActive = it },
+                                        onDelete = onDelete,
+                                        onSpace = onSpace,
+                                        onEnter = onEnter,
+                                        onSymbols = { isSymbols = true; isEmoji = false },
+                                        onLanguageSwitch = cycleLayout,
+                                        keyColor = themeKeyColor,
+                                        textColor = textColor,
+                                        funcKeyColor = themeFuncKeyColor,
+                                        onFeedback = triggerFeedback,
+                                        onEmoji = { isEmoji = true; isSymbols = false },
+                                        showBorders = showKeyBorders,
+                                        fontViewModel = fontViewModel
+                                    )
+                                }
+                            }
                             "Grid" -> GridMenuKeyboard(
                                 onSectionSelect = { section ->
                                     isGridMenu = false
+                                    isEmoji = false
+                                    isSymbols = false
+                                    isNumberPad = false
+                                    onTextStickerToggle(false)
+                                    
                                     when(section) {
-                                        "Emoji" -> { isEmoji = true; isSymbols = false; isNumberPad = false }
-                                        "Number Pad" -> { isNumberPad = true; isEmoji = false; isSymbols = false }
-                                        "Themes" -> { activeFeature = "Themes"; isGridMenu = false }
-                                        "Share Location" -> { onShareLocationClick() }
-                                        "GIF", "Text Sticker", "Translate" -> { activeFeature = section; isGridMenu = false }
+                                        "Emoji" -> { isEmoji = true }
+                                        "Number Pad" -> { isNumberPad = true }
+                                        "Themes" -> { activeFeature = "Themes" }
+                                        "Location" -> { onShareLocationClick() }
+                                        "GIF" -> { activeFeature = "GIF" }
+                                        "Stickers" -> { activeFeature = "Stickers" }
+                                        "Clipboard" -> { activeFeature = "Clipboard" }
+                                        "Text Sticker" -> { onTextStickerToggle(true) }
+                                        "Translate" -> { activeFeature = section }
+                                        "Shayari" -> { activeFeature = "Shayari" }
+                                        "Jokes" -> { activeFeature = "Jokes" }
+                                        "Settings" -> { context.startActivity(Intent(context, com.uj.desh.ui.activities.SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                                     }
                                 },
                                 onLayoutSelect = { layout ->
@@ -364,7 +438,7 @@ fun DeshKeyboardUIScreen(
                                 textColor = textColor,
                                 onCancel = { 
                                     activeFeature = "Main"
-                                    onMicClick() // Will be used to stop listening
+                                    onMicClick()
                                 }
                             )
                             "NumberPad" -> NumberPadKeyboard(
@@ -381,7 +455,7 @@ fun DeshKeyboardUIScreen(
                             "GIFs" -> GifKeyboard(
                                 textColor = textColor,
                                 onItemClick = { uri, desc -> onCommitContent(uri, desc, "image/gif") },
-                                onBack = { activeFeature = "Main"; isGridMenu = true },
+                                onBack = { activeFeature = "Main" },
                                 imageLoader = gifImageLoader,
                                 onCreateGif = onCreateGifClick
                             )
@@ -391,7 +465,7 @@ fun DeshKeyboardUIScreen(
                                     settings.backgroundImageUri = imageUri
                                     selectedTheme = themeName
                                 },
-                                onBack = { activeFeature = "Main"; isGridMenu = true },
+                                onBack = { activeFeature = "Main" },
                                 onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
                                 textColor = textColor,
                                 currentTheme = selectedTheme
@@ -401,27 +475,75 @@ fun DeshKeyboardUIScreen(
                                 onItemClick = { onKeyPress(it); activeFeature = "Main" },
                                 onBack = { activeFeature = "Main" },
                                 context = context,
-                                funcKeyColor = themeFuncKeyColor
+                                funcKeyColor = themeFuncKeyColor,
+                                viewModel = clipboardHistoryViewModel
                             )
                             "Emoji" -> EmojiKeyboard(
                                 onEmojiPress = onKeyPress,
+                                onDelete = onDelete,
                                 onBack = { isEmoji = false },
-                                textColor = textColor,
                                 funcKeyColor = themeFuncKeyColor,
-                                onFeedback = triggerFeedback
+                                textColor = textColor,
+                                onFeedback = triggerFeedback,
+                                fontViewModel = fontViewModel,
+                                recentViewModel = recentEmojiViewModel
+                            )
+                            "Shayari" -> ShayariKeyboard(
+                                onShayariClick = { onKeyPress(it); activeFeature = "Main" },
+                                onBack = { activeFeature = "Main" },
+                                textColor = textColor,
+                                viewModel = shayariViewModel
+                            )
+                            "Jokes" -> JokesKeyboard(
+                                onJokeClick = { onKeyPress(it); activeFeature = "Main" },
+                                onBack = { activeFeature = "Main" },
+                                textColor = textColor,
+                                viewModel = jokesViewModel
                             )
                             "Symbols" -> SymbolsKeyboard(onKeyPress, onDelete, onSpace, { isSymbols = false }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, showBorders = showKeyBorders)
                             else -> {
                                 when {
-                                    state.contains("Handwriting", true) -> HandwritingKeyboard(onDelete, onSpace, onEnter, { settings.selectedLayout = "English"; currentLayout = "English" }, handwritingManager, onKeyPress, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback)
-                                    state.contains("\u0905\u0915\u094D\u0937\u0930", true) -> AksharKeyboard(onKeyPress, onDelete, onSpace, onEnter, { isSymbols = true; isEmoji = false }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, { isEmoji = true; isSymbols = false }, showBorders = showKeyBorders)
-                                    state.contains("English", true) -> EnglishKeyboard(onKeyPress, isShiftActive, { isShiftActive = it }, onDelete, onSpace, onEnter, { isSymbols = true; isEmoji = false }, { val h = "abc \u2192 \u0939\u093F\u0902\u0926\u0940"; settings.selectedLayout = h; currentLayout = h }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, { t, c ->
-                                        boxCoords.value?.let { parent ->
-                                            val rect = parent.localBoundingBoxOf(c)
-                                            keyPos[t] = rect
-                                        }
-                                    }, isGlideActive = glidePath.isNotEmpty(), onEmoji = { isEmoji = true; isSymbols = false }, showBorders = showKeyBorders)
-                                    else -> HindiKeyboard(onKeyPress, onDelete, onSpace, onEnter, { isSymbols = true; isEmoji = false }, { settings.selectedLayout = "English"; currentLayout = "English" }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, { isEmoji = true; isSymbols = false }, showBorders = showKeyBorders)
+                                    state.contains("Handwriting", true) -> HandwritingKeyboard(onDelete, onSpace, onEnter, { settings.selectedLayout = "English"; currentLayout = "English" }, handwritingManager, { txt -> onKeyPress(fontViewModel.applyFont(txt)) }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, fontViewModel = fontViewModel)
+                                    state.contains("\u0905\u0915\u094D\u0937\u0930", true) -> AksharKeyboard({ txt -> onKeyPress(fontViewModel.applyFont(txt)) }, onDelete, onSpace, onEnter, { isSymbols = true; isEmoji = false }, cycleLayout, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, { isEmoji = true; isSymbols = false }, showBorders = showKeyBorders, fontViewModel = fontViewModel)
+                                    state.contains("English", true) -> EnglishKeyboard(
+                                        onKeyPress = { txt -> onKeyPress(fontViewModel.applyFont(txt)) },
+                                        isShiftActive = isShiftActive,
+                                        onShiftChange = { isShiftActive = it },
+                                        onDelete = onDelete,
+                                        onSpace = onSpace,
+                                        onEnter = onEnter,
+                                        onSymbols = { isSymbols = true; isEmoji = false },
+                                        onLanguageSwitch = cycleLayout,
+                                        keyColor = themeKeyColor,
+                                        textColor = textColor,
+                                        funcKeyColor = themeFuncKeyColor,
+                                        onFeedback = triggerFeedback,
+                                        onPos = { t, c ->
+                                            boxCoords.value?.let { parent ->
+                                                val rect = parent.localBoundingBoxOf(c)
+                                                keyPos[t] = rect
+                                            }
+                                        },
+                                        isGlideActive = glidePath.isNotEmpty(),
+                                        onEmoji = { isEmoji = true; isSymbols = false },
+                                        showBorders = showKeyBorders,
+                                        fontViewModel = fontViewModel
+                                    )
+                                    else -> HindiKeyboard(
+                                        onKeyPress = { txt -> onKeyPress(fontViewModel.applyFont(txt)) },
+                                        onDelete = onDelete,
+                                        onSpace = onSpace,
+                                        onEnter = onEnter,
+                                        onSymbols = { isSymbols = true; isEmoji = false },
+                                        onLanguageSwitch = cycleLayout,
+                                        keyColor = themeKeyColor,
+                                        textColor = textColor,
+                                        funcKeyColor = themeFuncKeyColor,
+                                        onFeedback = triggerFeedback,
+                                        onEmoji = { isEmoji = true; isSymbols = false },
+                                        showBorders = showKeyBorders,
+                                        fontViewModel = fontViewModel
+                                    )
                                 }
                             }
                         }
@@ -448,9 +570,13 @@ fun GboardDynamicHeader(
     isVoiceActive: Boolean = false,
     onGridToggle: () -> Unit = {},
     onStickers: () -> Unit = {},
+    onStickerClick: (TextStickerViewModel.StickerStyle) -> Unit = {},
     onClipboard: () -> Unit = {},
     onTranslate: () -> Unit = {},
     onSettings: () -> Unit = {},
+    fontViewModel: FontViewModel = remember { FontViewModel() },
+    isTextStickerActive: Boolean = false,
+    onTextStickerToggle: (Boolean) -> Unit = {},
     onMic: () -> Unit = {}
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "mic_pulse")
@@ -465,15 +591,53 @@ fun GboardDynamicHeader(
     )
 
     Box(modifier = Modifier.fillMaxWidth().height(48.dp)) {
+        val uiContext = LocalContext.current
         AnimatedContent(
-            targetState = if (isGridActive) "Grid" else if (suggestions.isNotEmpty()) "Suggestions" else "Icons",
-            transitionSpec = { fadeIn(tween(200)).togetherWith(fadeOut(tween(200))) }
+            targetState = when {
+                isTextStickerActive -> "Stickers"
+                isGridActive -> "Grid"
+                suggestions.isNotEmpty() -> "Suggestions"
+                else -> "Icons"
+            },
+            transitionSpec = { fadeIn(tween(200)).togetherWith(fadeOut(tween(200))) },
+            label = "header_state"
         ) { state ->
             Row(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 when (state) {
+                    "Stickers" -> {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Close, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).padding(start=8.dp).clickable { onTextStickerToggle(false) })
+                            
+                            LazyRow(
+                                modifier = Modifier.weight(1f).padding(start = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(TextStickerViewModel.StickerStyle.entries.size) { index ->
+                                    val style = TextStickerViewModel.StickerStyle.entries[index]
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(textColor.copy(0.1f))
+                                            .clickable { onStickerClick(style) }
+                                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = style.label,
+                                            color = Color(style.primaryColor),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     "Grid" -> {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onGridToggle() })
                         Spacer(modifier = Modifier.width(16.dp))
@@ -482,8 +646,40 @@ fun GboardDynamicHeader(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Icon(Icons.Default.AddReaction, "Stickers", tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onStickers() })
+                            
+                            // Text Sticker Toggle Icon
+                            Icon(
+                                Icons.Default.ChatBubbleOutline, 
+                                "Text Stickers", 
+                                tint = if (isTextStickerActive) GboardTeal else textColor.copy(0.6f), 
+                                modifier = Modifier.size(20.dp).clickable { 
+                                    onTextStickerToggle(!isTextStickerActive)
+                                    onGridToggle() // Close grid to reveal sticker strip
+                                }
+                            )
+
                             Icon(Icons.AutoMirrored.Filled.Assignment, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onClipboard() })
-                            Icon(Icons.Default.AutoFixHigh, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp))
+                            
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clickable { fontViewModel.toggleFontStrip() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (fontViewModel.selectedFont == FontStyle.NORMAL) "A" else {
+                                        val ex = fontViewModel.selectedFont.example
+                                        if (ex.isEmpty()) "A" else {
+                                            val cp = ex.codePointAt(0)
+                                            String(Character.toChars(cp))
+                                        }
+                                    },
+                                    color = if (fontViewModel.isFontStripVisible) GboardTeal else textColor.copy(0.6f),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            
                             Icon(Icons.Default.Translate, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onTranslate() })
                             Icon(Icons.Default.Settings, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onSettings() })
                         }
@@ -537,7 +733,27 @@ fun GboardDynamicHeader(
                             Icon(Icons.Default.GridView, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onGridToggle() })
                             Icon(Icons.Default.AddReaction, "Stickers", tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onStickers() })
                             Icon(Icons.AutoMirrored.Filled.Assignment, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onClipboard() })
-                            Icon(Icons.Default.AutoFixHigh, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp))
+                            // Font Icon ("A") replacing Magic icon in default header
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clickable { fontViewModel.toggleFontStrip() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (fontViewModel.selectedFont == FontStyle.NORMAL) "A" else {
+                                        val ex = fontViewModel.selectedFont.example
+                                        if (ex.isEmpty()) "A" else {
+                                            val cp = ex.codePointAt(0)
+                                            String(Character.toChars(cp))
+                                        }
+                                    },
+                                    color = if (fontViewModel.isFontStripVisible) GboardTeal else textColor.copy(0.6f),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                            }
                             Icon(Icons.Default.Translate, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onTranslate() })
                             Icon(Icons.Default.Settings, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onSettings() })
                             Icon(
@@ -580,55 +796,77 @@ fun QuickEmojiRow(textColor: Color, onKeyPress: (String) -> Unit, onMoreEmoji: (
     }
 }
 @Composable
-fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShiftChange: (Boolean) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, onLanguageSwitch: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, onPos: ((String, LayoutCoordinates) -> Unit)? = null, isGlideActive: Boolean = false, onEmoji: () -> Unit = {}, showBorders: Boolean = true) {
+fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShiftChange: (Boolean) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, onLanguageSwitch: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, onPos: ((String, LayoutCoordinates) -> Unit)? = null, isGlideActive: Boolean = false, onEmoji: () -> Unit = {}, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }) {
     val r1 = listOf("q","w","e","r","t","y","u","i","o","p"); val h1 = listOf("1","2","3","4","5","6","7","8","9","0"); val r2 = listOf("a","s","d","f","g","h","j","k","l"); val r3 = listOf("z","x","c","v","b","n","m")
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { r1.forEachIndexed { i, k -> GboardKey(if(isShiftActive) k.uppercase() else k, h1[i], Modifier.weight(1f), { onKeyPress(if(isShiftActive) k.uppercase() else k); if(isShiftActive) onShiftChange(false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) } }
-        Row(modifier = Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) { r2.forEach { k -> GboardKey(if(isShiftActive) k.uppercase() else k, "", Modifier.weight(1f), { onKeyPress(if(isShiftActive) k.uppercase() else k); if(isShiftActive) onShiftChange(false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) } }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { r1.forEachIndexed { i, k -> 
+            val label = if(isShiftActive) k.uppercase() else k
+            GboardKey(fontViewModel.applyFont(label), h1[i], Modifier.weight(1f), { onKeyPress(label); if(isShiftActive) onShiftChange(false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
+        } }
+        Row(modifier = Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) { r2.forEach { k -> 
+            val label = if(isShiftActive) k.uppercase() else k
+            GboardKey(fontViewModel.applyFont(label), "", Modifier.weight(1f), { onKeyPress(label); if(isShiftActive) onShiftChange(false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
+        } }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             GboardFuncKey(Modifier.weight(1.3f), { onFeedback(); onShiftChange(!isShiftActive) }, funcKeyColor, showBorders = showBorders) { Icon(if(isShiftActive) Icons.Default.VerticalAlignTop else Icons.Default.ArrowUpward, null, tint = textColor, modifier = Modifier.size(22.dp)) }
-            r3.forEach { k -> GboardKey(if(isShiftActive) k.uppercase() else k, "", Modifier.weight(1f), { onKeyPress(if(isShiftActive) k.uppercase() else k); if(isShiftActive) onShiftChange(false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) }
+            r3.forEach { k -> 
+                val label = if(isShiftActive) k.uppercase() else k
+                GboardKey(fontViewModel.applyFont(label), "", Modifier.weight(1f), { onKeyPress(label); if(isShiftActive) onShiftChange(false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
+            }
             GboardFuncKey(Modifier.weight(1.3f), { onFeedback(); onDelete() }, funcKeyColor, true, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor, modifier = Modifier.size(20.dp)) }
         }
+
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            GboardFuncKey(Modifier.weight(1.4f), onSymbols, funcKeyColor, showBorders = showBorders) { Text("?123", fontSize = 14.sp, color = textColor) }
+            GboardFuncKey(Modifier.weight(1.4f), onSymbols, funcKeyColor, showBorders = showBorders) { Text(fontViewModel.applyFont("?123"), fontSize = 14.sp, color = textColor) }
             GboardFuncKey(Modifier.weight(1f), onEmoji, funcKeyColor, showBorders = showBorders) { Icon(Icons.Default.EmojiEmotions, null, tint = textColor.copy(0.7f), modifier = Modifier.size(20.dp)) }
             GboardKey("\u0905", "", Modifier.weight(1.2f), onLanguageSwitch, funcKeyColor, textColor, onFeedback, null, isGlideActive, showBorders = showBorders)
-            GboardKey("", "space", Modifier.weight(4f), { onSpace() }, keyColor, textColor, onFeedback, null, isGlideActive, showBorders = showBorders)
-            GboardKey(".", "", Modifier.weight(1f), { onKeyPress(".") }, funcKeyColor, textColor, onFeedback, null, isGlideActive, showBorders = showBorders)
+            GboardKey("", fontViewModel.applyFont("space"), Modifier.weight(4f), { onSpace() }, keyColor, textColor, onFeedback, null, isGlideActive, showBorders = showBorders)
+            GboardKey(fontViewModel.applyFont("."), "", Modifier.weight(1f), { onKeyPress(".") }, funcKeyColor, textColor, onFeedback, null, isGlideActive, showBorders = showBorders)
             GboardFuncKey(Modifier.weight(1.6f), { onFeedback(); onEnter() }, GboardTeal, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+
         }
     }
 }
 @Composable
-fun HindiKeyboard(onKeyPress: (String) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, onLanguageSwitch: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, onEmoji: () -> Unit, showBorders: Boolean = true) {
-    EnglishKeyboard(onKeyPress, false, {}, onDelete, onSpace, onEnter, onSymbols, onLanguageSwitch, keyColor, textColor, funcKeyColor, onFeedback, onEmoji = onEmoji, showBorders = showBorders)
+fun HindiKeyboard(onKeyPress: (String) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, onLanguageSwitch: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, onEmoji: () -> Unit, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }) {
+    EnglishKeyboard(onKeyPress, false, {}, onDelete, onSpace, onEnter, onSymbols, onLanguageSwitch, keyColor, textColor, funcKeyColor, onFeedback, onEmoji = onEmoji, showBorders = showBorders, fontViewModel = fontViewModel)
 }
 @Composable
-fun AksharKeyboard(onKeyPress: (String) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, onEmoji: () -> Unit, showBorders: Boolean = true) {
+fun AksharKeyboard(onKeyPress: (String) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, onLanguageSwitch: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, onEmoji: () -> Unit, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }) {
     val rows = listOf(listOf("\u0905","\u0906","\u0907","\u0908","\u0909","\u090A","\u090F","\u0910","\u0913","\u0914"), listOf("\u0915","\u0916","\u0917","\u0918","\u091A","\u091B","\u091C","\u091D","\u091F","\u0920"), listOf("\u0921","\u0922","\u0924","\u0925","\u0926","\u0927","\u0928","\u092A","\u092B","\u092C"), listOf("\u092D","\u092E","\u092F","\u0930","\u0932","\u0935","\u0936","\u0937","\u0938","\u0939"))
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        rows.forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { row.forEach { k -> GboardKey(k, "", Modifier.weight(1f), { onKeyPress(k) }, keyColor, textColor, onFeedback, showBorders = showBorders) } } }
+        rows.forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { row.forEach { k -> GboardKey(fontViewModel.applyFont(k), "", Modifier.weight(1f), { onKeyPress(k) }, keyColor, textColor, onFeedback, showBorders = showBorders) } } }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            GboardFuncKey(Modifier.weight(1f), { onFeedback(); onDelete() }, funcKeyColor, true, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor) }
-            GboardFuncKey(Modifier.weight(1.1f), onSymbols, funcKeyColor, showBorders = showBorders) { Text("?123", fontSize = 14.sp, color = textColor) }
+            GboardFuncKey(Modifier.weight(1.1f), onSymbols, funcKeyColor, showBorders = showBorders) { Text(fontViewModel.applyFont("?123"), fontSize = 14.sp, color = textColor) }
             GboardFuncKey(Modifier.weight(0.9f), onEmoji, funcKeyColor, showBorders = showBorders) { Icon(Icons.Default.EmojiEmotions, null, tint = textColor.copy(0.7f), modifier = Modifier.size(18.dp)) }
-            GboardKey("", "\u0938\u094D092P\u0947\u0938", Modifier.weight(4.2f), { onSpace() }, keyColor, textColor, onFeedback, showBorders = showBorders)
+            GboardKey("\u0905", "", Modifier.weight(1.1f), onLanguageSwitch, funcKeyColor, textColor, onFeedback, null, false, showBorders = showBorders)
+            GboardKey("", fontViewModel.applyFont("space"), Modifier.weight(3.5f), { onSpace() }, keyColor, textColor, onFeedback, showBorders = showBorders)
+            GboardFuncKey(Modifier.weight(1.2f), { onFeedback(); onDelete() }, funcKeyColor, true, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor, modifier = Modifier.size(18.dp)) }
             GboardFuncKey(Modifier.weight(1.4f), { onFeedback(); onEnter() }, GboardTeal, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.KeyboardReturn, null, tint = Color.White) }
         }
     }
 }
+
 @Composable
 fun EmojiKeyboard(
     onEmojiPress: (String) -> Unit,
     onBack: () -> Unit,
     textColor: Color,
     funcKeyColor: Color,
-    onFeedback: () -> Unit
+    onFeedback: () -> Unit,
+    onDelete: () -> Unit = {},
+    fontViewModel: FontViewModel = remember { FontViewModel() },
+    recentViewModel: RecentEmojiViewModel? = null
 ) {
-    var selectedCategory by remember { mutableStateOf(EmojiData.categories.keys.first()) }
+    var selectedCategory by remember { mutableStateOf("Recent") }
 
-    Column(modifier = Modifier.fillMaxWidth().height(260.dp).padding(4.dp)) {
+    val categories = remember {
+        val list = mutableListOf("Recent")
+        list.addAll(EmojiData.categories.keys)
+        list
+    }
+
+    Column(modifier = Modifier.fillMaxWidth().height(280.dp).padding(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -637,7 +875,7 @@ fun EmojiKeyboard(
                 modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                EmojiData.categories.keys.forEach { category ->
+                categories.forEach { category ->
                     val isSelected = category == selectedCategory
                     Box(
                         modifier = Modifier
@@ -647,7 +885,7 @@ fun EmojiKeyboard(
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            category,
+                            text = if (category == "Recent") "🕒" else category,
                             color = if (isSelected) GboardTeal else textColor.copy(0.6f),
                             fontSize = 13.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
@@ -671,7 +909,13 @@ fun EmojiKeyboard(
 
         // Emoji Grid
         Box(modifier = Modifier.weight(1f)) {
-            val emojis = remember(selectedCategory) { EmojiData.categories[selectedCategory] ?: emptyList() }
+            val emojis = remember(selectedCategory, recentViewModel?.recentEmojis?.size) {
+                if (selectedCategory == "Recent") {
+                    recentViewModel?.recentEmojis ?: emptyList()
+                } else {
+                    EmojiData.categories[selectedCategory] ?: emptyList()
+                }
+            }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(8),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -683,7 +927,11 @@ fun EmojiKeyboard(
                         modifier = Modifier
                             .aspectRatio(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { onEmojiPress(emoji); onFeedback() },
+                            .clickable { 
+                                onEmojiPress(emoji)
+                                onFeedback()
+                                recentViewModel?.addEmoji(emoji)
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(emoji, fontSize = 24.sp)
@@ -692,39 +940,41 @@ fun EmojiKeyboard(
             }
         }
 
-        // Bottom Control Bar
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             GboardFuncKey(Modifier.weight(1.5f), onBack, funcKeyColor) {
-                Text("ABC", fontSize = 14.sp, color = textColor, fontWeight = FontWeight.Bold)
+                Text(fontViewModel.applyFont("ABC"), fontSize = 14.sp, color = textColor, fontWeight = FontWeight.Bold)
             }
             Box(Modifier.weight(5f)) // Spacer
-            GboardFuncKey(Modifier.weight(1.5f), { onFeedback(); onEmojiPress("\b") }, funcKeyColor, true) {
+            GboardFuncKey(Modifier.weight(1.5f), { onFeedback(); onDelete() }, funcKeyColor, true) {
                 Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor, modifier = Modifier.size(20.dp))
             }
         }
+
     }
 }
 @Composable
-fun SymbolsKeyboard(onKeyPress: (String) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onBack: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, showBorders: Boolean = true) {
+fun SymbolsKeyboard(onKeyPress: (String) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onBack: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }) {
+
     val r1 = listOf("1","2","3","4","5","6","7","8","9","0"); val r2 = listOf("-","/",":",";","(",")","\$","&","@","\""); val r3 = listOf(".","?","!",",","'","*","+","=","_","%")
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { r1.forEach { k -> GboardKey(k, "", Modifier.weight(1f), { onKeyPress(k) }, keyColor, textColor, onFeedback, showBorders = showBorders) } }
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { r2.forEach { k -> GboardKey(k, "", Modifier.weight(1f), { onKeyPress(k) }, keyColor, textColor, onFeedback, showBorders = showBorders) } }
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { r3.forEach { k -> GboardKey(k, "", Modifier.weight(1f), { onKeyPress(k) }, keyColor, textColor, onFeedback, showBorders = showBorders) } }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            GboardFuncKey(Modifier.weight(1.4f), { onFeedback(); onBack() }, funcKeyColor, showBorders = showBorders) { Text("ABC", fontSize = 14.sp, color = textColor) }
-            GboardKey("", "space", Modifier.weight(4.2f), { onSpace() }, keyColor, textColor, onFeedback, showBorders = showBorders)
+            GboardFuncKey(Modifier.weight(1.4f), { onFeedback(); onBack() }, funcKeyColor, showBorders = showBorders) { Text(fontViewModel.applyFont("ABC"), fontSize = 14.sp, color = textColor) }
+            GboardKey("", fontViewModel.applyFont("space"), Modifier.weight(4.2f), { onSpace() }, keyColor, textColor, onFeedback, showBorders = showBorders)
             GboardFuncKey(Modifier.weight(1f), { onFeedback(); onBack() }, funcKeyColor, showBorders = showBorders) { Icon(Icons.Default.Close, null, tint = textColor, modifier = Modifier.size(18.dp)) }
             GboardFuncKey(Modifier.weight(1.4f), { onFeedback(); onDelete() }, funcKeyColor, true, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor) }
         }
+
     }
 }
 @Composable
-fun HandwritingKeyboard(onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onABC: () -> Unit, manager: HandwritingManager, onResult: (String) -> Unit, themeKeyColor: Color, textColor: Color, themeFuncKeyColor: Color, onFeedback: () -> Unit) {
+fun HandwritingKeyboard(onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onABC: () -> Unit, manager: HandwritingManager, onResult: (String) -> Unit, themeKeyColor: Color, textColor: Color, themeFuncKeyColor: Color, onFeedback: () -> Unit, fontViewModel: FontViewModel = remember { FontViewModel() }) {
     val paths = remember { mutableStateListOf<Path>() }
     var currentPath by remember { mutableStateOf<Path?>(null) }
     val lastInputTime = remember { mutableStateOf(0L) }
@@ -738,14 +988,15 @@ fun HandwritingKeyboard(onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -
             Icon(Icons.Default.Refresh, null, tint = textColor.copy(0.5f), modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).size(20.dp).clickable { paths.clear(); manager.clear() })
         }
         Row(modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            GboardFuncKey(Modifier.weight(1.4f), onABC, themeFuncKeyColor) { Text("ABC", fontSize = 14.sp, color = textColor, fontWeight = FontWeight.Bold) }
+            GboardFuncKey(Modifier.weight(1.4f), onABC, themeFuncKeyColor) { Text(fontViewModel.applyFont("ABC"), fontSize = 14.sp, color = textColor, fontWeight = FontWeight.Bold) }
             GboardFuncKey(Modifier.weight(1f), { onFeedback() }, themeFuncKeyColor) { Icon(Icons.Default.Language, null, tint = textColor, modifier = Modifier.size(18.dp)) }
-            GboardKey("", "Space", Modifier.weight(4f), { onSpace() }, themeKeyColor, textColor, onFeedback)
+            GboardKey("", fontViewModel.applyFont("Space"), Modifier.weight(4f), { onSpace() }, themeKeyColor, textColor, onFeedback)
             GboardFuncKey(Modifier.weight(1.3f), { onFeedback(); onDelete() }, themeFuncKeyColor, true) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor, modifier = Modifier.size(20.dp)) }
             GboardFuncKey(Modifier.weight(1.5f), { onFeedback(); onEnter() }, GboardTeal) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
         }
     }
 }
+
 @Composable
 @Suppress("ModifierParameter")
 fun GboardKey(
@@ -770,11 +1021,13 @@ fun GboardKey(
         }
     }
     val animatedColor by animateColorAsState(if (isPressed) bgColor.copy(alpha = 0.8f) else bgColor, tween(100))
+    val scale by animateFloatAsState(if (isPressed) 0.96f else 1f, tween(100))
     val shadowElev = if (isPressed || !showBorders) 0.dp else 1.dp
 
     Box(
         modifier = modifier
             .height(44.dp)
+            .scale(scale)
             .onGloballyPositioned { if(onPos!=null && text.isNotEmpty()) onPos(if(text.length==1) text.lowercase() else text, it) }
             .shadow(elevation = shadowElev, shape = RoundedCornerShape(5.dp))
             .background(animatedColor, RoundedCornerShape(5.dp))
@@ -796,9 +1049,11 @@ fun GboardKey(
         }
 
         // Pop-up Preview (Visual "Pop")
-        if (isPressed && text.isNotEmpty() && !isGlideActive) {
-            // Use a higher z-index if possible, but the key is to not have the parent clip children.
-            // In our structure, the key's Box has a background and shadow, but it's not strictly clipping children unless we add .clip()
+        AnimatedVisibility(
+            visible = isPressed && text.isNotEmpty() && !isGlideActive,
+            enter = fadeIn(tween(50)) + scaleIn(initialScale = 0.8f, animationSpec = tween(100, easing = OvershootInterpolator(2f).toEasing())),
+            exit = fadeOut(tween(50))
+        ) {
             Box(
                 modifier = Modifier
                     .offset(y = (-52).dp)
@@ -818,6 +1073,9 @@ fun GboardKey(
         }
     }
 }
+
+// Extension to use Interpolator as Easing
+fun Interpolator.toEasing() = Easing { x -> getInterpolation(x) }
 @Composable
 fun GboardFuncKey(modifier: Modifier = Modifier, onClick: () -> Unit, bgColor: Color, autoRepeat: Boolean = false, showBorders: Boolean = true, onFeedback: (() -> Unit)? = null, content: @Composable BoxScope.() -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -934,7 +1192,7 @@ fun TranslationKeyboard(
         )
     }
 }
-@Composable
+ @Composable
 fun GridMenuKeyboard(
     onSectionSelect: (String) -> Unit,
     onLayoutSelect: (String) -> Unit,
@@ -945,36 +1203,76 @@ fun GridMenuKeyboard(
         modifier = Modifier
             .fillMaxWidth()
             .height(280.dp)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Feature Grid
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            modifier = Modifier.fillMaxWidth().height(140.dp),
+            contentPadding = PaddingValues(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             val features = listOf(
-                "Share Location" to Icons.Default.LocationOn,
                 "Emoji" to Icons.Default.EmojiEmotions,
                 "GIF" to Icons.Default.Gif,
+                "Stickers" to Icons.Default.AddReaction,
+                "Clipboard" to Icons.AutoMirrored.Filled.Assignment,
+                "Text Sticker" to Icons.Default.ChatBubbleOutline,
                 "Translate" to Icons.Default.Translate,
+                "Location" to Icons.Default.LocationOn,
+                "Themes" to Icons.Default.Palette,
                 "Number Pad" to Icons.Default.TableChart,
-                "Themes" to Icons.Default.Palette
+                "Shayari" to Icons.Default.AutoStories,
+                "Jokes" to Icons.Default.SentimentVerySatisfied,
+                "Settings" to Icons.Default.Settings
             )
-            features.forEach { (label, icon) ->
+            items(features.size) { index ->
+                val (label, icon) = features[index]
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(textColor.copy(alpha = 0.05f))
                         .clickable { onSectionSelect(label) }
-                        .padding(4.dp),
+                        .padding(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(icon, null, tint = textColor.copy(0.7f), modifier = Modifier.size(28.dp))
-                    Text(label, fontSize = 11.sp, color = textColor.copy(0.6f))
+                    Icon(
+                        icon,
+                        null,
+                        tint = when(label) {
+                            "Shayari" -> Color(0xFFE91E63)
+                            "Jokes" -> Color(0xFFFF9800)
+                            "Location" -> Color(0xFF4CAF50)
+                            "GIF" -> Color(0xFF2196F3)
+                            else -> textColor.copy(0.7f)
+                        },
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Text(
+                        label,
+                        fontSize = 10.sp,
+                        color = textColor.copy(0.8f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
-        HorizontalDivider(color = textColor.copy(0.1f))
+
+        HorizontalDivider(color = textColor.copy(0.1f), modifier = Modifier.padding(horizontal = 4.dp))
+        
+        Text(
+            "Change Keyboard Layout",
+            color = textColor.copy(0.5f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 8.dp)
+        )
+
         // Layout Selection Grid
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
@@ -994,21 +1292,20 @@ fun GridMenuKeyboard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(60.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isSelected) GboardTeal.copy(0.1f) else textColor.copy(0.05f))
-                        .border(1.dp, if (isSelected) GboardTeal else Color.Transparent, RoundedCornerShape(8.dp))
+                        .height(50.dp) // Slightly shorter to fit everything
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isSelected) GboardTeal.copy(0.12f) else textColor.copy(0.04f))
+                        .border(1.dp, if (isSelected) GboardTeal else Color.Transparent, RoundedCornerShape(10.dp))
                         .clickable { onLayoutSelect(layout) },
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = if (layout.contains("Handwriting")) "\u0905" else if(layout.contains("abc")) "a b c" else layout,
-                            color = textColor,
-                            fontSize = 16.sp,
+                            color = if (isSelected) GboardTeal else textColor,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(layout, fontSize = 10.sp, color = textColor.copy(0.5f))
                     }
                     if (isSelected) {
                         Icon(
@@ -1018,6 +1315,267 @@ fun GridMenuKeyboard(
                             modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(14.dp)
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ShayariKeyboard(onShayariClick: (String) -> Unit, onBack: () -> Unit, textColor: Color, viewModel: ShayariViewModel) {
+    val shayariData = mapOf(
+        "Love" to listOf(
+            "नसीब में कुछ रिश्ते अजब होते है,\nजो दिल को छू ले वो लोग भी गजब होते है।",
+            "हजारों राहें बदलती है पर मन्जिल एक ही होती है,\nदिल बदलता है पर प्यार एक ही होता है।",
+            "मेरे दिल की धड़कन तुम हो, मेरी हर सांस में बसी तुम हो।",
+            "तुम हँसो तो खुशी मुझे होती है, तुम रूठो तो आँखें मेरी रोती हैं।",
+            "मोहब्बत तो सिर्फ एक एहसास है, जिससे मिल जाए वो खास है।"
+        ),
+        "Sad" to listOf(
+            "ख्वाहिशें भला पूरी कहाँ होती है,\nफिर भी हम उम्मीदें कहाँ छोड़ते है।",
+            "कहाँ मिलता है कोई समझने वाला,\nजो भी मिलता है समझा के चला जाता है।",
+            "वो छोड़ गए हमें उस मोड़ पर, जहाँ से कोई रास्ता नहीं जाता।",
+            "दर्द की भी अपनी एक अदा है, ये सहने वालों पर फिदा है।",
+            "अकेले रहना सीख लिया मैंने, क्योंकि यहाँ कोई किसी का नहीं होता।"
+        ),
+        "Attitude" to listOf(
+            "हम अपना अंदाज नहीं बदलते,\nक्योंकि हमारी शख्सियत ही हमारी पहचान है।",
+            "शेर के पाँव में अगर कांटा चुभ जाए,\nतो इसका मतलब ये नहीं कि अब कुत्ते राज करेंगे।",
+            "हम थोड़े चुप क्या हुए, लोगों ने तो हमें बेसहारा समझ लिया।",
+            "नाम बनाओ ऐसा कि दुनिया याद रखे,\nकाम करो ऐसा कि इतिहास बन जाए।"
+        ),
+        "Dosti" to listOf(
+            "जिन्दगी का सफर यूँ ही कट जायेगा,\nकोई अपना सा मिल जाये तो गम भी बट जायेगा।",
+            "दोस्ती वो नहीं जो जान देती है,\nदोस्ती वो है जो मुस्कान देती है।",
+            "सच्चा दोस्त वही है जो सब कुछ जानते हुए भी आपका साथ न छोड़े।",
+            "मिले जो गम तुम्हें बाँट लेंगे हम,\nदोस्ती की ये वफ़ा याद रखेंगे हम।"
+        ),
+        "Funny" to listOf(
+            "शादी वो लड्डू है जो खाए वो पछताए,\nजो न खाए वो भी पछताए।",
+            "अगर नशा करना ही है तो मेहनत का करो,\nबीमारी भी कामयाबी वाली आएगी!",
+            "टीचर: बताओ, शेर को हिंदी में क्या कहते हैं?\nछात्र: अपनी बीवी का पति!",
+            "पप्पू: दूध का असली मालिक कौन है?\nमम्मी: गाय!\nपप्पू: नहीं, भैंस, क्योंकि गाय तो बस दूध देती है।"
+        )
+    )
+
+    var selectedCategory by remember { mutableStateOf(shayariData.keys.first()) }
+
+    Column(modifier = Modifier.fillMaxWidth().height(280.dp).padding(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack, 
+                    null, 
+                    tint = textColor.copy(0.6f), 
+                    modifier = Modifier.size(20.dp).clickable { onBack() }
+                )
+                Spacer(Modifier.width(12.dp))
+                Text("Shayari", color = textColor, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            }
+            
+            // Icon to indicate the category section
+            Icon(Icons.Default.AutoStories, null, tint = Color(0xFFE91E63).copy(0.6f), modifier = Modifier.size(20.dp))
+        }
+        
+        Spacer(Modifier.height(12.dp))
+
+        // Category Row
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(shayariData.keys.size) { index ->
+                val category = shayariData.keys.elementAt(index)
+                val isSelected = category == selectedCategory
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isSelected) Color(0xFFE91E63).copy(0.15f) else textColor.copy(0.05f))
+                        .clickable { selectedCategory = category }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = category,
+                        color = if (isSelected) Color(0xFFE91E63) else textColor.copy(0.6f),
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        // Shayari List
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 8.dp)
+        ) {
+            val hardcodedList = shayariData[selectedCategory] ?: emptyList()
+            val apiList = viewModel.apiShayaris[selectedCategory] ?: emptyList()
+            val combinedList = hardcodedList + apiList
+
+            items(combinedList.size) { index ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(textColor.copy(0.04f))
+                        .border(0.5.dp, textColor.copy(0.05f), RoundedCornerShape(12.dp))
+                        .clickable { onShayariClick(combinedList[index]) }
+                        .padding(14.dp)
+                ) {
+                    Text(
+                        text = combinedList[index], 
+                        color = textColor, 
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
+                    )
+                }
+            }
+
+            // Load More button (Except for Funny as API doesn't support it)
+            if (selectedCategory != "Funny") {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFFE91E63).copy(0.05f))
+                            .border(1.dp, Color(0xFFE91E63).copy(0.1f), RoundedCornerShape(12.dp))
+                            .clickable(enabled = !viewModel.isLoading) { 
+                                viewModel.fetchMore(selectedCategory) 
+                            }
+                            .padding(12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (viewModel.isLoading) "Fetching more..." else "✨ Fetch More $selectedCategory Shayari",
+                            color = Color(0xFFE91E63),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun JokesKeyboard(onJokeClick: (String) -> Unit, onBack: () -> Unit, textColor: Color, viewModel: JokesViewModel) {
+    val jokesData = mapOf(
+        "Teacher-Student" to listOf(
+            "टीचर: बताओ, सबसे ज्यादा नशा किसमें होता है?\nछात्र: किताबों में!\nटीचर: वो कैसे?\nछात्र: खोलते ही नींद आ जाती है!",
+            "टीचर: संजू, यमुना नदी कहां बहती है?\nसंजू: जमीन पर मैम!\nटीचर: नक्शे में बताओ कहां बहती है?\nसंजू: नक्शे में कैसे बह सकती है मैम, नक्शा गीला नहीं हो जाएगा!"
+        ),
+        "Pappu" to listOf(
+            "पप्पू: मम्मी, क्या मैं टीवी देख सकता हूँ?\nमम्मी: हाँ, लेकिन उसे ऑन मत करना!",
+            "इंटरव्यूर: क्या आपको अंग्रेजी आती है?\nपप्पू: हाँ, बिल्कुल!\nइंटरव्यूर: अच्छा, तो 'Water' का मतलब बताओ।\nपप्पू: पानी!\nइंटरव्यूर: और 'Milk' का?\nपप्पू: दूध!\nइंटरव्यूर: और 'Exit' का?\nपप्पू: बाहर!"
+        ),
+        "Doctor" to listOf(
+            "डॉक्टर: आपका वजन कितना है?\nमरीज: चश्मे के साथ 70 किलो।\nडॉक्टर: और बिना चश्मे के?\nमरीज: वो मुझे दिखता ही नहीं!",
+            "मरीज: डॉक्टर साहब, इस फल को खाने से क्या होगा?\nडॉक्टर: कुछ नहीं होगा, बस इसे धोकर खाना!\nमरीज: क्यों?\nडॉक्टर: क्योंकि ये प्लास्टिक का है!"
+        ),
+        "Husband-Wife" to listOf(
+            "पत्नी: अजी सुनते हो, शादी से पहले तो आप मुझे बहुत गिफ्ट देते थे, अब क्या हुआ?\nपति: कभी किसी ने मछली पकड़ने के बाद उसे चारा खिलाया है!",
+            "पत्नी: अगर मैं खो गई तो आप क्या करोगे?\nपति: मैं अखबार में इस्तेहार दूंगा।\nपत्नी: क्या लिखोगे?\nपति: जिसे मिले वो रखे!"
+        )
+    )
+
+    var selectedCategory by remember { mutableStateOf(jokesData.keys.first()) }
+
+    Column(modifier = Modifier.fillMaxWidth().height(280.dp).padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack, 
+                null, 
+                tint = textColor, 
+                modifier = Modifier.size(20.dp).clickable { onBack() }
+            )
+            Spacer(Modifier.width(12.dp))
+            Text("Jokes", color = textColor, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        }
+        
+        Spacer(Modifier.height(12.dp))
+
+        // Category Row
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(jokesData.keys.size) { index ->
+                val category = jokesData.keys.elementAt(index)
+                val isSelected = category == selectedCategory
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isSelected) Color(0xFFFF9800).copy(0.15f) else textColor.copy(0.05f))
+                        .clickable { selectedCategory = category }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = category,
+                        color = if (isSelected) Color(0xFFFF9800) else textColor.copy(0.6f),
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 8.dp)
+        ) {
+            val hardcodedList = jokesData[selectedCategory] ?: emptyList()
+            val apiList = viewModel.apiJokes[selectedCategory] ?: emptyList()
+            val combinedList = hardcodedList + apiList
+
+            items(combinedList.size) { index ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(textColor.copy(0.04f))
+                        .border(0.5.dp, textColor.copy(0.05f), RoundedCornerShape(12.dp))
+                        .clickable { onJokeClick(combinedList[index]) }
+                        .padding(14.dp)
+                ) {
+                    Text(combinedList[index], color = textColor, fontSize = 14.sp)
+                }
+            }
+
+            // Fetch More button for Jokes
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFFF9800).copy(0.05f))
+                        .border(1.dp, Color(0xFFFF9800).copy(0.1f), RoundedCornerShape(12.dp))
+                        .clickable(enabled = !viewModel.isLoading) { 
+                            viewModel.fetchMore(selectedCategory) 
+                        }
+                        .padding(12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (viewModel.isLoading) "Fetching more jokes..." else "✨ Fetch More $selectedCategory Jokes",
+                        color = Color(0xFFFF9800),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
@@ -1072,6 +1630,7 @@ fun NumberPadKeyboard(
         }
     }
 }
+@Suppress("UNUSED")
 @Composable
 fun FeaturePlaceholderScreen(
     title: String,
@@ -1108,6 +1667,18 @@ fun ThemePickerKeyboard(
     Column(
         modifier = Modifier.fillMaxWidth().height(280.dp)
     ) {
+        // Header
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text("Themes", color = textColor, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        }
+
         // Theme Grid
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
@@ -1193,70 +1764,86 @@ fun ClipboardKeyboard(
     onItemClick: (String) -> Unit,
     onBack: () -> Unit,
     context: Context,
-    funcKeyColor: Color
+    funcKeyColor: Color,
+    viewModel: ClipboardHistoryViewModel? = null
 ) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-    val items = remember {
-        val list = mutableListOf<String>()
-        val clip = clipboard.primaryClip
-        if (clip != null) {
-            for (i in 0 until clip.itemCount) {
-                clip.getItemAt(i).text?.toString()?.let { list.add(it) }
-            }
-        }
-        list.distinct()
-    }
+    // History list from ViewModel
+    val items = viewModel?.history ?: remember { mutableStateListOf<String>() }
+
     Column(modifier = Modifier.fillMaxWidth().height(280.dp).padding(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Clipboard", color = textColor, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            Icon(
-                Icons.AutoMirrored.Filled.ArrowBack,
-                null,
-                tint = textColor.copy(0.6f),
-                modifier = Modifier.size(20.dp).clickable { onBack() }
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    null,
+                    tint = textColor.copy(0.6f),
+                    modifier = Modifier.size(20.dp).clickable { onBack() }
+                )
+                Spacer(Modifier.width(12.dp))
+                Text("Clipboard History", color = textColor, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+            
+            if (items.isNotEmpty()) {
+                Text(
+                    "Clear All", 
+                    color = GboardTeal, 
+                    fontSize = 12.sp, 
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { viewModel?.clearHistory() }
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
         if (items.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Your clipboard is empty", color = textColor.copy(0.4f), fontSize = 14.sp)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.AutoMirrored.Filled.Assignment, null, tint = textColor.copy(0.1f), modifier = Modifier.size(48.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Text("Your clipboard history is empty", color = textColor.copy(0.4f), fontSize = 14.sp)
+                    Text("Copied text will appear here", color = textColor.copy(0.4f), fontSize = 12.sp)
+                }
             }
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 8.dp)
             ) {
                 items(items.size) { index ->
                     val text = items[index]
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(textColor.copy(0.05f))
+                            .border(0.5.dp, textColor.copy(0.1f), RoundedCornerShape(12.dp))
                             .clickable { onItemClick(text) }
-                            .padding(12.dp)
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = text,
-                            color = textColor,
-                            maxLines = 2,
+                            text = text, 
+                            color = textColor, 
+                            fontSize = 14.sp, 
+                            maxLines = 2, 
                             overflow = TextOverflow.Ellipsis,
-                            fontSize = 14.sp
+                            modifier = Modifier.weight(1f)
                         )
+                        IconButton(
+                            onClick = { viewModel?.deleteItem(text) },
+                            modifier = Modifier.size(20.dp)
+                        ) {
+                            Icon(Icons.Default.Delete, null, tint = textColor.copy(0.3f), modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
             }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        GboardFuncKey(Modifier.fillMaxWidth(), onBack, funcKeyColor) {
-            Text("Back to keyboard", color = textColor, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -1331,9 +1918,9 @@ fun GifKeyboard(
     }
     var isSearching by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth().height(280.dp)) {
-        // Search Header (Optimized)
+         // Search Header (Optimized)
         Row(
-            modifier = Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 8.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -1342,37 +1929,36 @@ fun GifKeyboard(
                 tint = textColor.copy(0.6f),
                 modifier = Modifier.size(20.dp).clickable { onBack() }
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(28.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(18.dp))
                     .background(textColor.copy(0.05f))
                     .padding(horizontal = 12.dp)
                     .clickable { isSearching = true },
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (searchQuery.isEmpty()) {
-                    Text("Search", color = textColor.copy(0.4f), fontSize = 12.sp)
+                    Text("Search Giphy", color = textColor.copy(0.4f), fontSize = 14.sp)
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(searchQuery, color = textColor, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                        Icon(Icons.Default.Close, null, tint = textColor.copy(0.5f), modifier = Modifier.size(16.dp).clickable { searchQuery = ""; isSearching = false })
+                        Text(searchQuery, color = textColor, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        Icon(Icons.Default.Close, null, tint = textColor.copy(0.5f), modifier = Modifier.size(18.dp).clickable { searchQuery = ""; isSearching = false })
                     }
                 }
             }
 
-            // --- Powered by Tenor ---
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Icon(
                 Icons.Default.CameraAlt,
                 "Create GIF",
                 tint = GboardTeal,
-                modifier = Modifier.size(20.dp).clickable { onCreateGif() }
+                modifier = Modifier.size(22.dp).clickable { onCreateGif() }
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Tenor", color = textColor.copy(0.4f), fontSize = 9.sp)
+            Text("Tenor", color = textColor.copy(0.4f), fontSize = 10.sp)
         }
         if (isLoading && gifUrls.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -1724,3 +2310,122 @@ fun PromotedAppItem(app: PromotedApp, textColor: Color, onClick: (String) -> Uni
         }
     }
 }
+
+@Composable
+fun FontSelectionStrip(viewModel: FontViewModel, textColor: Color) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        FontStyle.entries.forEach { style ->
+            val isSelected = viewModel.selectedFont == style
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isSelected) GboardTeal.copy(0.15f) else Color.Transparent)
+                    .clickable { 
+                        viewModel.selectedFont = style
+                    }
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = style.example,
+                    color = if (isSelected) GboardTeal else textColor,
+                    fontSize = 16.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                )
+                Text(
+                    text = style.label,
+                    color = if (isSelected) GboardTeal.copy(0.7f) else textColor.copy(0.4f),
+                    fontSize = 10.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun StickerSuggestionStrip(
+    viewModel: TextStickerViewModel,
+    textColor: Color,
+    onSend: (TextStickerViewModel.StickerStyle) -> Unit,
+    onManualSend: (TextStickerViewModel.StickerStyle) -> Unit = {},
+    onClose: () -> Unit
+) {
+    val context = LocalContext.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        if (viewModel.inputText.isEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp)) {
+                Icon(
+                    Icons.Default.Close, 
+                    null, 
+                    tint = textColor.copy(0.4f), 
+                    modifier = Modifier.size(18.dp).clickable { onClose() }
+                )
+                Spacer(Modifier.width(12.dp))
+                Text("Type for sticker suggestions...", color = textColor.copy(0.4f), fontSize = 13.sp)
+            }
+        } else {
+            LazyRow(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp)
+            ) {
+                item {
+                    Icon(
+                        Icons.Default.Close, 
+                        null, 
+                        tint = textColor.copy(0.6f), 
+                        modifier = Modifier.size(20.dp).clickable { onClose() }
+                    )
+                }
+                
+                items(TextStickerViewModel.StickerStyle.entries.size) { index ->
+                    val style = TextStickerViewModel.StickerStyle.entries[index]
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(textColor.copy(0.12f))
+                            .border(1.dp, textColor.copy(0.15f), RoundedCornerShape(12.dp))
+                            .clickable {
+                                Log.d("DeshUI", "Sticker Clicked: $style")
+                                onSend(style)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = viewModel.inputText,
+                            color = Color(style.primaryColor),
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp,
+                            style = TextStyle(
+                                shadow = Shadow(
+                                    color = Color(style.secondaryColor),
+                                    offset = Offset(2f, 2f),
+                                    blurRadius = 2f
+                                )
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+

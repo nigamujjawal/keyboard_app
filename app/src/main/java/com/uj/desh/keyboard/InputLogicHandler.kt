@@ -24,14 +24,22 @@ class InputLogicHandler(
     fun setInputConnection(ic: InputConnection?) {
         currentInputConnection = ic
         // Reset state on connection change
-        composingText.clear()
-        onUpdateSuggestions(emptyList())
-        onUpdateQuery("")
+        resetComposingState()
     }
+
+    fun resetComposingState() {
+        if (composingText.isNotEmpty()) {
+            composingText.clear()
+            onUpdateSuggestions(emptyList())
+            onUpdateQuery("")
+        }
+    }
+
 
     fun handleText(text: String) {
         currentInputConnection?.let { ic ->
-            if (text.length == 1 && (text[0].isLetter() || text[0].isDigit())) {
+            val isSingleChar = text.length == 1 || (text.length == 2 && Character.isSurrogatePair(text[0], text[1]))
+            if (isSingleChar && (text.any { it.isLetter() || it.isDigit() } || text.any { Character.isLetter(it.toInt()) })) {
                 composingText.append(text)
                 ic.setComposingText(composingText.toString(), 1)
                 updateSuggestions()
@@ -43,6 +51,7 @@ class InputLogicHandler(
             }
         }
     }
+
 
     fun handleSpace() {
         commitWord()
@@ -59,19 +68,55 @@ class InputLogicHandler(
     }
 
     fun handleDelete() {
-        if (composingText.isNotEmpty()) {
-            composingText.deleteAt(composingText.length - 1)
+        currentInputConnection?.let { ic ->
             if (composingText.isNotEmpty()) {
-                currentInputConnection?.setComposingText(composingText.toString(), 1)
+                // Double check if the text in the editor actually has our composing text
+                // to prevent duplication/jumping bugs.
+                val before = ic.getTextBeforeCursor(composingText.length, 0)
+                if (before == null || before.toString() != composingText.toString()) {
+                    // Mismatch! Reset internal state and delete one character normally.
+                    resetComposingState()
+                    performSimpleDelete(ic)
+                    return
+                }
+
+                val lastCharIndex = composingText.length - 1
+                if (lastCharIndex > 0 && Character.isSurrogatePair(composingText[lastCharIndex - 1], composingText[lastCharIndex])) {
+                    composingText.delete(lastCharIndex - 1, lastCharIndex + 1)
+                } else {
+                    composingText.deleteAt(lastCharIndex)
+                }
+                
+                if (composingText.isNotEmpty()) {
+                    ic.setComposingText(composingText.toString(), 1)
+                } else {
+                    ic.commitText("", 1)
+                }
+                updateSuggestions()
+                onUpdateQuery(composingText.toString())
             } else {
-                currentInputConnection?.commitText("", 1)
+                performSimpleDelete(ic)
             }
-            updateSuggestions()
-            onUpdateQuery(composingText.toString())
-        } else {
-            currentInputConnection?.deleteSurroundingText(1, 0)
         }
     }
+
+    private fun performSimpleDelete(ic: InputConnection) {
+        val before = ic.getTextBeforeCursor(2, 0)
+        if (before != null && before.length >= 2 && Character.isSurrogatePair(before[before.length - 2], before[before.length - 1])) {
+            // It's a stylish character or emoji (surrogate pair)
+            // deleteSurroundingText is necessary here because standard KeyEvents 
+            // often only delete half of a surrogate pair.
+            ic.deleteSurroundingText(2, 0)
+        } else {
+            // For normal characters, using KeyEvents is much more 'proper' 
+            // as it allows the host app to trigger its own delete logic (autocorrect, etc.)
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+        }
+    }
+
+
+
 
     fun handleEnter() {
         commitWord()

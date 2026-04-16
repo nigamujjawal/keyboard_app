@@ -124,17 +124,17 @@ fun Step2SelectKeyboardScreen(
 
         Spacer(modifier = Modifier.weight(0.5f))
 
-        // Skip Button
-        TextButton(
-            onClick = onSkip,
-            modifier = Modifier.padding(bottom = 20.dp)
-        ) {
-            Text(
-                text = "Skip for now",
-                fontSize = 16.sp,
-                color = Color(0xFF2D7A5E)
-            )
-        }
+//        // Skip Button
+//        TextButton(
+//            onClick = onSkip,
+//            modifier = Modifier.padding(bottom = 20.dp)
+//        ) {
+//            Text(
+//                text = "Skip for now",
+//                fontSize = 16.sp,
+//                color = Color(0xFF2D7A5E)
+//            )
+//        }
     }
 
     // Keyboard Selection Dialog
