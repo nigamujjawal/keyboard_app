@@ -52,6 +52,32 @@ class InputLogicHandler(
         }
     }
 
+    /**
+     * Show partial speech results by setting them as composing text.
+     */
+    fun setPartialText(text: String) {
+        currentInputConnection?.let { ic ->
+            // If we were typing something manually, finish it first
+            if (composingText.isNotEmpty()) {
+                ic.finishComposingText()
+                composingText.clear()
+            }
+            ic.setComposingText(text, 1)
+        }
+    }
+
+    /**
+     * Commit the final speech recognition result.
+     */
+    fun commitFinalText(text: String) {
+        currentInputConnection?.let { ic ->
+            ic.commitText(text, 1)
+            // Add a space after the recognized text for smoothness
+            ic.commitText(" ", 1)
+            composingText.clear()
+        }
+    }
+
 
     fun handleSpace() {
         commitWord()

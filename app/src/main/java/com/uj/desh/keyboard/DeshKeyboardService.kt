@@ -53,8 +53,8 @@ class DeshKeyboardService : InputMethodService() {
     private lateinit var inputLogicHandler: InputLogicHandler
     private val currentSuggestions = mutableStateListOf<String>()
     
-    // Voice Typing
-    private var voiceInputManager: VoiceInputManager? = null
+    // Speech to Text
+    private var speechToTextHandler: SpeechToTextHandler? = null
     private lateinit var voiceViewModel: VoiceViewModel
     private lateinit var promotedViewModel: PromotedSuggestionViewModel
     private lateinit var locationViewModel: LocationViewModel
@@ -217,22 +217,71 @@ class DeshKeyboardService : InputMethodService() {
         Log.i(TAG, "!!! Location system initialized !!!")
         Log.i(TAG, "!!! GIF communication system initialized !!!")
 
-        voiceInputManager = VoiceInputManager(
-            context = this,
-            onResult = { result ->
-                inputLogicHandler.handleText(result)
-            },
-            onPartialResult = { partial ->
-                voiceViewModel.updatePartialText(partial)
-            },
-            onError = { error ->
-                voiceViewModel.setError(error)
-                Log.e(TAG, "Voice Error: $error")
-            },
-            onStateChange = { state ->
-                voiceViewModel.onStateChange(state)
-            }
-        )
+        speechToTextHandler = SpeechToTextHandler(this).apply {
+            setCallback(object : SpeechToTextCallback {
+                override fun onSpeechResult(result: String) {
+                    inputLogicHandler.commitFinalText(result)
+                    // Auto-restart for continuous listening if view is still open
+                    if (voiceViewModel.isVoiceVisible) {
+                        scope.launch {
+                            // Fast restart to keep it seamless
+                            delay(200) 
+                            if (voiceViewModel.isVoiceVisible) {
+                                // DO NOT change state to IDLE/PROCESSING here, keep it LISTENING in UI
+                                speechToTextHandler?.startListening()
+                            }
+                        }
+                    } else {
+                        voiceViewModel.onStateChange(STTState.IDLE)
+                    }
+                }
+
+                override fun onSpeechError(error: String) {
+                    // Automatically restart for common temporary timeout or match errors in continuous mode
+                    val isRecoverable = error.contains("timeout", ignoreCase = true) || 
+                                      error.contains("No match", ignoreCase = true) ||
+                                      error.contains("Network", ignoreCase = true)
+
+                    if (voiceViewModel.isVoiceVisible && isRecoverable) {
+                        scope.launch {
+                            delay(200)
+                            if (voiceViewModel.isVoiceVisible) {
+                                speechToTextHandler?.startListening()
+                            }
+                        }
+                    } else {
+                        voiceViewModel.setError(error)
+                        inputLogicHandler.setPartialText("")
+                        Log.e(TAG, "Speech Error: $error")
+                    }
+                }
+
+                override fun onListeningStarted() {
+                    // Only update if we aren't already listening (prevents UI flicker)
+                    if (voiceViewModel.voiceState != STTState.LISTENING) {
+                        voiceViewModel.onStateChange(STTState.LISTENING)
+                    }
+                }
+
+                override fun onListeningEnded() {
+                    // If we are in continuous mode, don't show "Processing" unless it's a manual stop
+                    if (voiceViewModel.isVoiceVisible) {
+                        // Keep it looking like it's listening to the user
+                    } else if (voiceViewModel.voiceState == STTState.LISTENING) {
+                        voiceViewModel.onStateChange(STTState.PROCESSING)
+                    }
+                }
+
+                override fun onPartialResults(partial: String) {
+                    voiceViewModel.updatePartialText(partial)
+                    inputLogicHandler.setPartialText(partial)
+                }
+                
+                override fun onRmsChanged(rmsdB: Float) {
+                    voiceViewModel.updateVolume(rmsdB)
+                }
+            })
+        }
 
         window.window?.decorView?.let { decorView ->
             if (lifecycleOwner != null) {
@@ -677,8 +726,8 @@ class DeshKeyboardService : InputMethodService() {
 
 
     private fun handleVoiceClick() {
-        if (voiceViewModel.voiceState == VoiceInputManager.VoiceState.LISTENING) {
-            voiceInputManager?.stopListening()
+        if (voiceViewModel.voiceState == STTState.LISTENING) {
+            speechToTextHandler?.stopListening()
             return
         }
 
@@ -687,7 +736,7 @@ class DeshKeyboardService : InputMethodService() {
             return
         }
 
-        voiceInputManager?.startListening()
+        speechToTextHandler?.startListening()
     }
 
     override fun onDestroy() {
@@ -696,7 +745,7 @@ class DeshKeyboardService : InputMethodService() {
             unregisterReceiver(gifResultReceiver)
             unregisterReceiver(locationReadyReceiver)
         } catch (ignore: Exception) {}
-        voiceInputManager?.destroy()
+        speechToTextHandler?.destroy()
         scope.cancel()
         lifecycleOwner?.javaClass?.getMethod("onDestroy")?.invoke(lifecycleOwner)
         viewModelStoreOwner.viewModelStore.clear()

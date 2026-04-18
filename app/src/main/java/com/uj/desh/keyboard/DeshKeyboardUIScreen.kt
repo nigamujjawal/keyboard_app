@@ -122,6 +122,8 @@ fun DeshKeyboardUIScreen(
     var selectedTheme by remember { mutableStateOf(settings.selectedTheme) }
     var themeUri by remember { mutableStateOf(settings.backgroundImageUri) }
     var isShiftActive by remember { mutableStateOf(false) }
+    var isCapsLock    by remember { mutableStateOf(false) }
+    var lastShiftClickTime by remember { mutableLongStateOf(0L) }
     var isSymbols     by remember { mutableStateOf(false) }
     var isEmoji       by remember { mutableStateOf(false) }
     var isGridMenu    by remember { mutableStateOf(false) }
@@ -159,6 +161,8 @@ fun DeshKeyboardUIScreen(
     val glidePath = remember { mutableStateListOf<Offset>() }
     val keyPos = remember { mutableMapOf<String, Rect>() }
     val swipedChars = remember { mutableStateListOf<String>() }
+    var glideTotalDist by remember { mutableFloatStateOf(0f) }
+    var lastGlideCommitTime by remember { mutableLongStateOf(0L) }
     
     // Performance: Optimize Glide Typing by limiting point frequency
     val glideSensitivity = 10f // px
@@ -222,6 +226,13 @@ fun DeshKeyboardUIScreen(
             )
         }
         Column(modifier = Modifier.fillMaxWidth().background(if(themeUri!=null) Color.Transparent else themeBgColor), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            val safeOnKeyPress = { text: String ->
+                // Tap Guard: If we just committed a Glide Swipe, ignore phantom taps for 150ms
+                val timeSinceGlide = System.currentTimeMillis() - lastGlideCommitTime
+                if (timeSinceGlide > 150) {
+                    onKeyPress(text)
+                }
+            }
             // Stickers are now integrated into GboardDynamicHeader
             val promotedApps = promotedViewModel.getPromotedSuggestions()
             if (promotedApps.isNotEmpty()) {
@@ -258,10 +269,9 @@ fun DeshKeyboardUIScreen(
                 isTextStickerActive = isTextStickerActive,
                 onTextStickerToggle = onTextStickerToggle,
                 onMic = { 
-                    if (activeFeature == "Voice") {
-                        activeFeature = "Main"
-                    } else {
+                    if (activeFeature != "Voice") {
                         activeFeature = "Voice"
+                        voiceViewModel.isVoiceVisible = true
                         isGridMenu = false
                         isEmoji = false
                         isSymbols = false
@@ -289,33 +299,54 @@ fun DeshKeyboardUIScreen(
             }
 
             Box(modifier = Modifier.padding(horizontal = 4.dp).pointerInput(Unit) {
-                detectDragGestures(onDragStart = { glidePath.clear(); swipedChars.clear(); addGlidePoint(it) }, onDrag = { change, _ ->
-                    change.consume()
-                    val pos = change.position
-                    addGlidePoint(pos)
-                    
-                    // Optimization: Only check the key if we moved far enough or it's a new point
-                    keyPos.forEach { (txt, rect) ->
-                        if (rect.contains(pos)) {
-                            val distToCenter = ((pos.x - rect.center.x) * (pos.x - rect.center.x) + 
-                                               (pos.y - rect.center.y) * (pos.y - rect.center.y))
-                            if (distToCenter < 1200f) { 
-                                if (swipedChars.isEmpty() || swipedChars.last() != txt) {
-                                    swipedChars.add(txt); triggerFeedback()
+                detectDragGestures(
+                    onDragStart = { 
+                        glidePath.clear()
+                        swipedChars.clear()
+                        glideTotalDist = 0f
+                        addGlidePoint(it) 
+                    }, 
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        val pos = change.position
+                        addGlidePoint(pos)
+                        
+                        // Track total movement to filter out "jitter taps"
+                        glideTotalDist += dragAmount.getDistance()
+                        
+                        // Optimization: Only check the key if we moved far enough (threshold: 20dp)
+                        if (glideTotalDist > 60f) { 
+                            keyPos.forEach { (txt, rect) ->
+                                if (rect.contains(pos)) {
+                                    val distToCenter = ((pos.x - rect.center.x) * (pos.x - rect.center.x) + 
+                                                       (pos.y - rect.center.y) * (pos.y - rect.center.y))
+                                    if (distToCenter < 1200f) { 
+                                        if (swipedChars.isEmpty() || swipedChars.last() != txt) {
+                                            swipedChars.add(txt)
+                                            triggerFeedback()
+                                        }
+                                    }
                                 }
                             }
                         }
+                    }, 
+                    onDragEnd = {
+                        // Only commit glide if it was a significant move (multiple chars or long path)
+                        if (swipedChars.size > 1 && glideTotalDist > 100f) {
+                            val rawSwipe = swipedChars.joinToString("")
+                            val matches = suggestionManager.getGlideSuggestions(rawSwipe)
+                            val bestMatch = matches.firstOrNull() ?: rawSwipe
+                            onKeyPress(bestMatch)
+                            lastGlideCommitTime = System.currentTimeMillis()
+                        }
+                        glidePath.clear()
+                        glideTotalDist = 0f
+                    }, 
+                    onDragCancel = { 
+                        glidePath.clear()
+                        glideTotalDist = 0f
                     }
-            }, onDragEnd = {
-                if (swipedChars.isNotEmpty()) {
-                    val rawSwipe = swipedChars.joinToString("")
-                    val matches = suggestionManager.getGlideSuggestions(rawSwipe)
-                    // If no matches, use the original greedy string
-                    val bestMatch = matches.firstOrNull() ?: rawSwipe
-                    onKeyPress(bestMatch)
-                }
-                glidePath.clear()
-            }, onDragCancel = { glidePath.clear() })
+                )
             }) {
                 val boxCoords = remember { mutableStateOf<LayoutCoordinates?>(null) }
                 Box(modifier = Modifier.onGloballyPositioned { boxCoords.value = it }) {
@@ -436,9 +467,14 @@ fun DeshKeyboardUIScreen(
                             "Voice" -> VoiceRow(
                                 voiceViewModel = voiceViewModel,
                                 textColor = textColor,
-                                onCancel = { 
+                                onToggle = { onMicClick() },
+                                onDelete = onDelete,
+                                onExit = {
+                                    if (voiceViewModel.voiceState == STTState.LISTENING) {
+                                        onMicClick()
+                                    }
                                     activeFeature = "Main"
-                                    onMicClick()
+                                    voiceViewModel.isVoiceVisible = false
                                 }
                             )
                             "NumberPad" -> NumberPadKeyboard(
@@ -472,14 +508,14 @@ fun DeshKeyboardUIScreen(
                             )
                             "Clipboard" -> ClipboardKeyboard(
                                 textColor = textColor,
-                                onItemClick = { onKeyPress(it); activeFeature = "Main" },
+                                onItemClick = { safeOnKeyPress(it); activeFeature = "Main" },
                                 onBack = { activeFeature = "Main" },
                                 context = context,
                                 funcKeyColor = themeFuncKeyColor,
                                 viewModel = clipboardHistoryViewModel
                             )
                             "Emoji" -> EmojiKeyboard(
-                                onEmojiPress = onKeyPress,
+                                onEmojiPress = safeOnKeyPress,
                                 onDelete = onDelete,
                                 onBack = { isEmoji = false },
                                 funcKeyColor = themeFuncKeyColor,
@@ -489,26 +525,37 @@ fun DeshKeyboardUIScreen(
                                 recentViewModel = recentEmojiViewModel
                             )
                             "Shayari" -> ShayariKeyboard(
-                                onShayariClick = { onKeyPress(it); activeFeature = "Main" },
+                                onShayariClick = { safeOnKeyPress(it); activeFeature = "Main" },
                                 onBack = { activeFeature = "Main" },
                                 textColor = textColor,
                                 viewModel = shayariViewModel
                             )
                             "Jokes" -> JokesKeyboard(
-                                onJokeClick = { onKeyPress(it); activeFeature = "Main" },
+                                onJokeClick = { safeOnKeyPress(it); activeFeature = "Main" },
                                 onBack = { activeFeature = "Main" },
                                 textColor = textColor,
                                 viewModel = jokesViewModel
                             )
-                            "Symbols" -> SymbolsKeyboard(onKeyPress, onDelete, onSpace, { isSymbols = false }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, showBorders = showKeyBorders)
+                            "Symbols" -> SymbolsKeyboard(safeOnKeyPress, onDelete, onSpace, { isSymbols = false }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, showBorders = showKeyBorders)
                             else -> {
                                 when {
-                                    state.contains("Handwriting", true) -> HandwritingKeyboard(onDelete, onSpace, onEnter, { settings.selectedLayout = "English"; currentLayout = "English" }, handwritingManager, { txt -> onKeyPress(fontViewModel.applyFont(txt)) }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, fontViewModel = fontViewModel)
-                                    state.contains("\u0905\u0915\u094D\u0937\u0930", true) -> AksharKeyboard({ txt -> onKeyPress(fontViewModel.applyFont(txt)) }, onDelete, onSpace, onEnter, { isSymbols = true; isEmoji = false }, cycleLayout, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, { isEmoji = true; isSymbols = false }, showBorders = showKeyBorders, fontViewModel = fontViewModel)
+                                    state.contains("Handwriting", true) -> HandwritingKeyboard(onDelete, onSpace, onEnter, { settings.selectedLayout = "English"; currentLayout = "English" }, handwritingManager, { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, fontViewModel = fontViewModel)
+                                    state.contains("\u0905\u0915\u094D\u0937\u0930", true) -> AksharKeyboard({ txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) }, onDelete, onSpace, onEnter, { isSymbols = true; isEmoji = false }, cycleLayout, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, { isEmoji = true; isSymbols = false }, showBorders = showKeyBorders, fontViewModel = fontViewModel)
                                     state.contains("English", true) -> EnglishKeyboard(
-                                        onKeyPress = { txt -> onKeyPress(fontViewModel.applyFont(txt)) },
-                                        isShiftActive = isShiftActive,
-                                        onShiftChange = { isShiftActive = it },
+                                        onKeyPress = { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
+                                        isShiftActive = isShiftActive || isCapsLock,
+                                        isCapsLock = isCapsLock,
+                                        onShiftChange = { 
+                                            val now = System.currentTimeMillis()
+                                            if (now - lastShiftClickTime < 300) {
+                                                isCapsLock = !isCapsLock
+                                                isShiftActive = isCapsLock
+                                            } else {
+                                                isShiftActive = it
+                                                if (!it) isCapsLock = false
+                                            }
+                                            lastShiftClickTime = now
+                                        },
                                         onDelete = onDelete,
                                         onSpace = onSpace,
                                         onEnter = onEnter,
@@ -530,7 +577,7 @@ fun DeshKeyboardUIScreen(
                                         fontViewModel = fontViewModel
                                     )
                                     else -> HindiKeyboard(
-                                        onKeyPress = { txt -> onKeyPress(fontViewModel.applyFont(txt)) },
+                                        onKeyPress = { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
                                         onDelete = onDelete,
                                         onSpace = onSpace,
                                         onEnter = onEnter,
@@ -796,22 +843,39 @@ fun QuickEmojiRow(textColor: Color, onKeyPress: (String) -> Unit, onMoreEmoji: (
     }
 }
 @Composable
-fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShiftChange: (Boolean) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, onLanguageSwitch: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, onPos: ((String, LayoutCoordinates) -> Unit)? = null, isGlideActive: Boolean = false, onEmoji: () -> Unit = {}, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }) {
+fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShiftChange: (Boolean) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, onLanguageSwitch: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, onPos: ((String, LayoutCoordinates) -> Unit)? = null, isGlideActive: Boolean = false, onEmoji: () -> Unit = {}, isCapsLock: Boolean = false, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }) {
     val r1 = listOf("q","w","e","r","t","y","u","i","o","p"); val h1 = listOf("1","2","3","4","5","6","7","8","9","0"); val r2 = listOf("a","s","d","f","g","h","j","k","l"); val r3 = listOf("z","x","c","v","b","n","m")
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { r1.forEachIndexed { i, k -> 
             val label = if(isShiftActive) k.uppercase() else k
-            GboardKey(fontViewModel.applyFont(label), h1[i], Modifier.weight(1f), { onKeyPress(label); if(isShiftActive) onShiftChange(false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
+            GboardKey(fontViewModel.applyFont(label), h1[i], Modifier.weight(1f), { onKeyPress(label); if(isShiftActive && !isCapsLock) onShiftChange(false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
         } }
         Row(modifier = Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) { r2.forEach { k -> 
             val label = if(isShiftActive) k.uppercase() else k
-            GboardKey(fontViewModel.applyFont(label), "", Modifier.weight(1f), { onKeyPress(label); if(isShiftActive) onShiftChange(false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
+            GboardKey(fontViewModel.applyFont(label), "", Modifier.weight(1f), { onKeyPress(label); if(isShiftActive && !isCapsLock) onShiftChange(false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
         } }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            GboardFuncKey(Modifier.weight(1.3f), { onFeedback(); onShiftChange(!isShiftActive) }, funcKeyColor, showBorders = showBorders) { Icon(if(isShiftActive) Icons.Default.VerticalAlignTop else Icons.Default.ArrowUpward, null, tint = textColor, modifier = Modifier.size(22.dp)) }
+            // Updated Shift Key with Triple-State Support
+            val shiftColor = if (isShiftActive) GboardTeal else funcKeyColor
+            val shiftIconColor = if (isShiftActive) Color.White else textColor
+            
+            GboardFuncKey(
+                modifier = Modifier.weight(1.3f), 
+                onClick = { onFeedback(); onShiftChange(!isShiftActive) }, 
+                bgColor = shiftColor, 
+                showBorders = showBorders
+            ) { 
+                Icon(
+                    imageVector = if (isShiftActive) Icons.Default.VerticalAlignTop else Icons.Default.ArrowUpward, 
+                    contentDescription = "Shift", 
+                    tint = shiftIconColor, 
+                    modifier = Modifier.size(22.dp)
+                ) 
+            }
+            
             r3.forEach { k -> 
                 val label = if(isShiftActive) k.uppercase() else k
-                GboardKey(fontViewModel.applyFont(label), "", Modifier.weight(1f), { onKeyPress(label); if(isShiftActive) onShiftChange(false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
+                GboardKey(fontViewModel.applyFont(label), "", Modifier.weight(1f), { onKeyPress(label); if(isShiftActive && !isCapsLock) onShiftChange(false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
             }
             GboardFuncKey(Modifier.weight(1.3f), { onFeedback(); onDelete() }, funcKeyColor, true, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor, modifier = Modifier.size(20.dp)) }
         }
@@ -829,7 +893,23 @@ fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShif
 }
 @Composable
 fun HindiKeyboard(onKeyPress: (String) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, onLanguageSwitch: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, onEmoji: () -> Unit, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }) {
-    EnglishKeyboard(onKeyPress, false, {}, onDelete, onSpace, onEnter, onSymbols, onLanguageSwitch, keyColor, textColor, funcKeyColor, onFeedback, onEmoji = onEmoji, showBorders = showBorders, fontViewModel = fontViewModel)
+    EnglishKeyboard(
+        onKeyPress = onKeyPress,
+        isShiftActive = false,
+        onShiftChange = {},
+        onDelete = onDelete,
+        onSpace = onSpace,
+        onEnter = onEnter,
+        onSymbols = onSymbols,
+        onLanguageSwitch = onLanguageSwitch,
+        keyColor = keyColor,
+        textColor = textColor,
+        funcKeyColor = funcKeyColor,
+        onFeedback = onFeedback,
+        onEmoji = onEmoji,
+        showBorders = showBorders,
+        fontViewModel = fontViewModel
+    )
 }
 @Composable
 fun AksharKeyboard(onKeyPress: (String) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, onLanguageSwitch: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, onEmoji: () -> Unit, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }) {
@@ -971,29 +1051,6 @@ fun SymbolsKeyboard(onKeyPress: (String) -> Unit, onDelete: () -> Unit, onSpace:
             GboardFuncKey(Modifier.weight(1.4f), { onFeedback(); onDelete() }, funcKeyColor, true, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor) }
         }
 
-    }
-}
-@Composable
-fun HandwritingKeyboard(onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onABC: () -> Unit, manager: HandwritingManager, onResult: (String) -> Unit, themeKeyColor: Color, textColor: Color, themeFuncKeyColor: Color, onFeedback: () -> Unit, fontViewModel: FontViewModel = remember { FontViewModel() }) {
-    val paths = remember { mutableStateListOf<Path>() }
-    var currentPath by remember { mutableStateOf<Path?>(null) }
-    val lastInputTime = remember { mutableStateOf(0L) }
-    val suggestionText = remember { mutableStateOf("") }
-    LaunchedEffect(paths.size) { if (paths.isNotEmpty()) { while (true) { delay(800); if (System.currentTimeMillis() - lastInputTime.value >= 800) { manager.recognize { if (it.isNotEmpty()) { onResult(it); suggestionText.value = "" }; paths.clear() }; break } } } }
-    Column(modifier = Modifier.fillMaxWidth().height(280.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(modifier = Modifier.fillMaxWidth().height(30.dp).background(Color.White.copy(0.05f)), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { Text(suggestionText.value.ifEmpty { "Drawing area (AI enabled)" }, color = textColor.copy(0.4f), fontSize = 11.sp) }
-        Box(modifier = Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color.White.copy(0.05f)).border(0.5.dp, textColor.copy(0.1f), RoundedCornerShape(8.dp)).pointerInput(Unit) { detectDragGestures(onDragStart = { lastInputTime.value = System.currentTimeMillis(); manager.startStroke(it.x, it.y); currentPath = Path().apply { moveTo(it.x, it.y) }; paths.add(currentPath!!) }, onDrag = { change, _ -> lastInputTime.value = System.currentTimeMillis(); change.consume(); manager.addPoint(change.position.x, change.position.y); currentPath?.lineTo(change.position.x, change.position.y); manager.recognize { suggestionText.value = it } }, onDragEnd = { manager.endStroke(); currentPath = null }) }) {
-            Canvas(modifier = Modifier.fillMaxSize()) { paths.forEach { drawPath(it, textColor, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)) } }
-            if (paths.isEmpty()) Column(modifier = Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Default.Gesture, null, tint = textColor.copy(0.15f), modifier = Modifier.size(40.dp)); Text("Draw Hindi or English here", color = textColor.copy(0.3f), fontSize = 14.sp) }
-            Icon(Icons.Default.Refresh, null, tint = textColor.copy(0.5f), modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).size(20.dp).clickable { paths.clear(); manager.clear() })
-        }
-        Row(modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            GboardFuncKey(Modifier.weight(1.4f), onABC, themeFuncKeyColor) { Text(fontViewModel.applyFont("ABC"), fontSize = 14.sp, color = textColor, fontWeight = FontWeight.Bold) }
-            GboardFuncKey(Modifier.weight(1f), { onFeedback() }, themeFuncKeyColor) { Icon(Icons.Default.Language, null, tint = textColor, modifier = Modifier.size(18.dp)) }
-            GboardKey("", fontViewModel.applyFont("Space"), Modifier.weight(4f), { onSpace() }, themeKeyColor, textColor, onFeedback)
-            GboardFuncKey(Modifier.weight(1.3f), { onFeedback(); onDelete() }, themeFuncKeyColor, true) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor, modifier = Modifier.size(20.dp)) }
-            GboardFuncKey(Modifier.weight(1.5f), { onFeedback(); onEnter() }, GboardTeal) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
-        }
     }
 }
 
@@ -2060,80 +2117,153 @@ fun GifKeyboard(
 fun VoiceRow(
     voiceViewModel: VoiceViewModel,
     textColor: Color,
-    onCancel: () -> Unit
+    onToggle: () -> Unit,
+    onDelete: () -> Unit,
+    onExit: () -> Unit
 ) {
+    val context = LocalContext.current
+    val googleBlue = Color(0xFF1A73E8)
+    
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(280.dp)
-            .background(Color.Black.copy(0.05f)),
-        contentAlignment = Alignment.Center
+            .background(if (textColor == Color.White) Color(0xFF1F1F1F) else Color(0xFFF1F3F4)),
+        contentAlignment = Alignment.TopCenter
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(16.dp)
-        ) {
-            val infiniteTransition = rememberInfiniteTransition(label = "voice_pulse")
-            val scale by infiniteTransition.animateFloat(
-                initialValue = 1f,
-                targetValue = 1.3f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(600, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "scale"
-            )
-
-            Box(
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Top Bar
+            Row(
                 modifier = Modifier
-                    .size(80.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF4DB6AC).copy(0.2f))
-                    .scale(if (voiceViewModel.voiceState == VoiceInputManager.VoiceState.LISTENING) scale else 1f),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Default.Mic,
-                    contentDescription = "Voice Input",
-                    tint = if (voiceViewModel.voiceState == VoiceInputManager.VoiceState.LISTENING) Color(0xFF4DB6AC) else textColor,
-                    modifier = Modifier.size(40.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Text(
-                text = when (voiceViewModel.voiceState) {
-                    VoiceInputManager.VoiceState.LISTENING -> "Listening..."
-                    VoiceInputManager.VoiceState.PROCESSING -> "Processing..."
-                    VoiceInputManager.VoiceState.ERROR -> voiceViewModel.errorMessage ?: "Try again"
-                    else -> "Speak now..."
-                },
-                color = textColor,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            if (voiceViewModel.partialText.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
+                IconButton(onClick = onExit) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = textColor.copy(0.7f), modifier = Modifier.size(24.dp))
+                }
+                
                 Text(
-                    text = voiceViewModel.partialText,
-                    color = textColor.copy(0.6f),
-                    fontSize = 14.sp,
+                    text = when (voiceViewModel.voiceState) {
+                        STTState.LISTENING -> "Tap to pause"
+                        STTState.PROCESSING -> "Processing..."
+                        STTState.ERROR -> "Try again"
+                        else -> "Speak now"
+                    },
+                    modifier = Modifier.weight(1f),
+                    color = textColor.copy(0.8f),
+                    fontSize = 20.sp,
                     textAlign = TextAlign.Center,
-                    maxLines = 2
+                    fontWeight = FontWeight.Normal
                 )
+                
+                // Balance for the back arrow
+                Spacer(modifier = Modifier.size(48.dp))
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
-
-            Button(
-                onClick = onCancel,
-                colors = ButtonDefaults.buttonColors(containerColor = Color.Red.copy(0.1f)),
-                shape = RoundedCornerShape(20.dp)
+            // Main Area with Mic and Side Buttons
+            Row(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Cancel", color = Color.Red, fontSize = 14.sp)
+                // Settings Icon
+                IconButton(
+                    onClick = { 
+                        context.startActivity(Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    },
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.Default.Settings, null, tint = textColor.copy(0.6f), modifier = Modifier.size(28.dp))
+                }
+
+                // Central Mic with Pulse
+                Box(contentAlignment = Alignment.Center) {
+                    if (voiceViewModel.voiceState == STTState.LISTENING) {
+                        val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+                        repeat(2) { i ->
+                            val scale by infiniteTransition.animateFloat(
+                                initialValue = 1f,
+                                targetValue = 2.0f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(1200, delayMillis = i * 600, easing = LinearOutSlowInEasing),
+                                    repeatMode = RepeatMode.Restart
+                                ),
+                                label = "pulse_$i"
+                            )
+                            val alpha by infiniteTransition.animateFloat(
+                                initialValue = 0.3f,
+                                targetValue = 0f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(1200, delayMillis = i * 600, easing = LinearOutSlowInEasing),
+                                    repeatMode = RepeatMode.Restart
+                                ),
+                                label = "alpha_$i"
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(80.dp)
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                        this.alpha = alpha
+                                    }
+                                    .background(googleBlue, CircleShape)
+                            )
+                        }
+                    }
+
+                    // The Blue Mic Button
+                    Box(
+                        modifier = Modifier
+                            .size(80.dp)
+                            .clip(CircleShape)
+                            .background(if (voiceViewModel.voiceState == STTState.LISTENING) googleBlue else textColor.copy(0.1f))
+                            .clickable { onToggle() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = null,
+                            tint = if (voiceViewModel.voiceState == STTState.LISTENING) Color.White else textColor.copy(0.5f),
+                            modifier = Modifier.size(40.dp)
+                        )
+                    }
+                }
+
+                // Delete/Backspace Icon
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor.copy(0.6f), modifier = Modifier.size(28.dp))
+                }
+            }
+            
+            // Bottom Logo/Status
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (voiceViewModel.partialText.isNotEmpty()) {
+                    Text(
+                        text = voiceViewModel.partialText,
+                        color = textColor.copy(0.5f),
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 40.dp)
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+                
+                Text(
+                    text = "Desh Keyboard",
+                    color = textColor.copy(0.4f),
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontStyle = androidx.compose.ui.text.font.FontStyle.Normal
+                )
             }
         }
     }
@@ -2427,5 +2557,3 @@ fun StickerSuggestionStrip(
         }
     }
 }
-
-
