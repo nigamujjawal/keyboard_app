@@ -47,7 +47,7 @@ class DeshKeyboardService : InputMethodService() {
         override val viewModelStore = ViewModelStore()
     }
     private var composeView: ComposeView? = null
-    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     
     // ...existing code...
     private lateinit var inputLogicHandler: InputLogicHandler
@@ -86,6 +86,7 @@ class DeshKeyboardService : InputMethodService() {
             if (intent?.action == "com.uj.desh.GIF_READY" || SharedState.isNewGifAvailable) {
                 val uri: Uri? = intent?.data ?: SharedState.pendingGifUri
                 if (uri != null) {
+                    Toast.makeText(this@DeshKeyboardService, "Delivering GIF...", Toast.LENGTH_SHORT).show()
                     processIncomingGif(uri)
                 }
             }
@@ -97,32 +98,29 @@ class DeshKeyboardService : InputMethodService() {
         
         scope.launch(Dispatchers.IO) {
             try {
-                // Use external cache dir if available, as some apps (WhatsApp) handle it better
-                val targetDir = externalCacheDir ?: cacheDir
-                val fileName = "captured_gif_${System.currentTimeMillis()}.gif"
+                // ALWAYS copy to external cache - WhatsApp and other apps can read this reliably
+                val targetDir = File(externalCacheDir ?: cacheDir, "shared_gifs").apply { mkdirs() }
+                val fileName = "send_gif_${System.currentTimeMillis()}.gif"
                 val sharedFile = File(targetDir, fileName)
                 
-                // Copy the GIF to a stable location for FileProvider
-                if (uri.scheme == "file") {
-                    val srcFile = File(uri.path ?: "")
-                    if (srcFile.exists()) {
-                        srcFile.inputStream().use { input ->
-                            FileOutputStream(sharedFile).use { output ->
-                                input.copyTo(output)
-                            }
-                        }
-                    } else {
-                        Log.e(TAG, "Source file does not exist: $uri")
-                        return@launch
+                // Copy from any source (file:// or content://) to external cache
+                val inputStream = when (uri.scheme) {
+                    "file" -> {
+                        val srcFile = File(uri.path ?: "")
+                        if (srcFile.exists()) srcFile.inputStream() else null
                     }
-                } else if (uri.scheme == "content") {
-                    contentResolver.openInputStream(uri)?.use { input ->
-                        FileOutputStream(sharedFile).use { output ->
-                            input.copyTo(output)
-                        }
-                    } ?: run {
-                        Log.e(TAG, "Failed to open input stream for content URI: $uri")
-                        return@launch
+                    "content" -> contentResolver.openInputStream(uri)
+                    else -> null
+                }
+                
+                if (inputStream == null) {
+                    Log.e(TAG, "Cannot open source: $uri")
+                    return@launch
+                }
+                
+                inputStream.use { input ->
+                    FileOutputStream(sharedFile).use { output ->
+                        input.copyTo(output)
                     }
                 }
 
@@ -130,8 +128,11 @@ class DeshKeyboardService : InputMethodService() {
                     Log.e(TAG, "Failed to copy GIF to shared file")
                     return@launch
                 }
+                
+                Log.i(TAG, "GIF copied to: ${sharedFile.absolutePath} (${sharedFile.length()} bytes)")
 
-                val sharedUri = FileProvider.getUriForFile(
+                // Create a FRESH FileProvider URI from external cache
+                val freshUri = FileProvider.getUriForFile(
                     this@DeshKeyboardService,
                     "com.uj.desh.fileprovider",
                     sharedFile
@@ -139,21 +140,22 @@ class DeshKeyboardService : InputMethodService() {
 
                 withContext(Dispatchers.Main) {
                     if (currentInputConnection != null) {
-                        Log.i(TAG, "InputConnection available - committing now!")
-                        commitLocalGifWithRetry(sharedUri, "Captured GIF")
+                        Log.i(TAG, "InputConnection available - committing GIF now!")
+                        commitLocalGifWithRetry(freshUri, "Captured GIF")
                     } else {
-                        Log.i(TAG, "InputConnection null - forcing keyboard show")
-                        pendingGifUri = sharedUri
+                        Log.i(TAG, "InputConnection null - saving for later delivery")
+                        pendingGifUri = freshUri
                         pendingGifDesc = "Captured GIF"
                         
-                        // Force the keyboard to appear IMMEDIATELY
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                             requestShowSelf(0)
                         }
                         
-                        // Also try a direct retry loop in case requestShowSelf is delayed
-                        commitLocalGifWithRetry(sharedUri, "Captured GIF")
+                        // Retry after keyboard appears
+                        commitLocalGifWithRetry(freshUri, "Captured GIF")
                     }
+                    SharedState.isNewGifAvailable = false
+                    SharedState.pendingGifUri = null
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to process GIF: ${e.message}", e)
@@ -359,7 +361,8 @@ class DeshKeyboardService : InputMethodService() {
                     shayariViewModel = shayariViewModel,
                     jokesViewModel = jokesViewModel,
                     clipboardHistoryViewModel = clipboardHistoryViewModel,
-                    recentEmojiViewModel = recentEmojiViewModel
+                    recentEmojiViewModel = recentEmojiViewModel,
+                    onPhoneticModeChange = { isPhonetic -> inputLogicHandler.isPhoneticMode = isPhonetic }
                 )
             }
         }
@@ -429,45 +432,40 @@ class DeshKeyboardService : InputMethodService() {
             }
         }
     }
+    
+    private fun checkAndCommitPendingMedia() {
+        val prefs = getSharedPreferences("media_prefs", MODE_PRIVATE)
+        val hasNewMedia = prefs.getBoolean("has_new_media", false)
+        val uriStr = prefs.getString("latest_media_uri", null)
+        val pendingUri = if (uriStr != null) Uri.parse(uriStr) else pendingGifUri
+        
+        if (hasNewMedia && pendingUri != null) {
+            Log.i(TAG, "!!! 🚀 SUPER-PRIORITY: Delivering pending media !!!")
+            
+            // Clear flags immediately to prevent loops
+            prefs.edit().putBoolean("has_new_media", false).apply()
+            pendingGifUri = null
+            
+            // Route through processIncomingGif to ensure proper external cache copy
+            processIncomingGif(pendingUri)
+        }
+    }
+
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         lifecycleOwner?.javaClass?.getMethod("onResume")?.invoke(lifecycleOwner)
         inputLogicHandler.setInputConnection(currentInputConnection)
         promotedViewModel.currentPackageName = info?.packageName ?: ""
 
-        // ─── GIF & Sticker Recovery Logic (IMMEDIATE) ───
-        val prefs = getSharedPreferences("media_prefs", MODE_PRIVATE) // Unified media prefs
-        val hasNewMedia = prefs.getBoolean("has_new_media", false)
-        
-        if (hasNewMedia || pendingGifUri != null) {
-            val uriStr = if (hasNewMedia) prefs.getString("latest_media_uri", null) else null
-            val mimeType = if (hasNewMedia) prefs.getString("latest_media_mime", "image/gif") else "image/gif"
-            val desc = if (hasNewMedia) "Sticker/GIF" else (pendingGifDesc ?: "Captured Media")
-            
-            // Clear all flags immediately to avoid double processing
-            prefs.edit().putBoolean("has_new_media", false).remove("latest_media_uri").remove("latest_media_mime").apply()
-            
-            val uriToProcess = if (uriStr != null) Uri.parse(uriStr) else pendingGifUri
-            
-            if (uriToProcess != null) {
-                Log.i(TAG, "!!! Delivering Pending Media ($mimeType) on focus !!!")
-                commitLocalGifWithRetry(uriToProcess, desc, mimeType ?: "image/gif")
-                pendingGifUri = null
-            }
-        }
+        // Check for media immediately on view start
+        checkAndCommitPendingMedia()
+    }
 
-
-        // ─── Location Recovery Logic (IMMEDIATE) ───
-        pendingLocationMessage?.let { message ->
-            Log.d(TAG, "Delivering pending location message on focus")
-            scope.launch {
-                delay(600) // Give app more time to focus
-                inputLogicHandler.handleText(message)
-                delay(100)
-                inputLogicHandler.handleEnter()
-            }
-            pendingLocationMessage = null
-        }
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        // Also check on basic input start
+        checkAndCommitPendingMedia()
     }
 
 
@@ -508,8 +506,7 @@ class DeshKeyboardService : InputMethodService() {
     private fun commitLocalGifWithRetry(localUri: Uri, description: String, mimeType: String = "image/gif") {
         scope.launch {
             var attempts = 0
-            // ✅ For WebP stickers, try only once with instant send
-            val maxAttempts = if (mimeType == "image/webp") 1 else 10
+            val maxAttempts = if (mimeType == "image/webp") 3 else 10
             var success = false
 
             while (attempts < maxAttempts && !success) {
@@ -518,47 +515,44 @@ class DeshKeyboardService : InputMethodService() {
                 val editorInfo = currentInputEditorInfo
 
                 if (ic == null || editorInfo == null) {
-                    if (mimeType == "image/webp") {
-                        // ✅ For stickers, don't wait - try immediately
-                        Log.w(TAG, "⚠️ WebP Sticker: App not focused, attempting send anyway...")
-                        delay(100)  // Minimal delay for WebP stickers
-                    } else {
-                        Log.w(TAG, "Attempt $attempts: Waiting for app focus...")
-                        delay(1000)
-                    }
+                    Log.w(TAG, "Attempt $attempts/$maxAttempts: Waiting for app focus...")
+                    delay(if (mimeType == "image/webp") 200L else 800L)
                     continue
                 }
 
                 try {
                     val ctx = applicationContext
                     val finalUri = if (localUri.scheme == "file") {
-                        val file = File(localUri.path!!)
-                        FileProvider.getUriForFile(ctx, "com.uj.desh.fileprovider", file)
+                        FileProvider.getUriForFile(ctx, "com.uj.desh.fileprovider", File(localUri.path!!))
                     } else {
                         localUri
                     }
 
-                    // Grant permission to target app
+                    // Grant read permission to the target app
                     val targetPackage = editorInfo.packageName
                     if (targetPackage != null) {
                         try {
                             ctx.grantUriPermission(targetPackage, finalUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         } catch (e: Exception) {
-                            Log.e(TAG, "Permission grant failed: ${e.message}")
+                            Log.w(TAG, "Permission grant: ${e.message}")
                         }
                     }
 
-                    // ✅ Use correct MIME type for text stickers
-                    val finalMimeType = when {
-                        mimeType == "image/gif" -> "image/gif"
-                        mimeType == "image/png" -> "image/png"
-                        mimeType == "image/webp" -> "image/webp"
-                        else -> "image/*"
+                    // Check what MIME types the editor supports
+                    val supportedMimes = EditorInfoCompat.getContentMimeTypes(editorInfo)
+                    Log.d(TAG, "Editor ($targetPackage) supports: ${supportedMimes.joinToString()}, sending: $mimeType")
+
+                    // Build ClipDescription with multiple MIME types for maximum compatibility
+                    val mimeTypesToTry = when (mimeType) {
+                        "image/gif" -> arrayOf("image/gif", "image/*")
+                        "image/webp" -> arrayOf("image/webp", "image/*")
+                        "image/png" -> arrayOf("image/png", "image/*")
+                        else -> arrayOf(mimeType, "image/*")
                     }
 
                     val contentInfo = InputContentInfoCompat(
                         finalUri,
-                        ClipDescription(description, arrayOf(finalMimeType)),
+                        ClipDescription(description, mimeTypesToTry),
                         null
                     )
 
@@ -571,36 +565,26 @@ class DeshKeyboardService : InputMethodService() {
                     )
 
                     if (result) {
-                        Log.d(TAG, "✅ Content committed successfully: $mimeType")
+                        Log.d(TAG, "✅ GIF committed successfully on attempt $attempts!")
                         success = true
                         withContext(Dispatchers.Main) {
-                            Toast.makeText(ctx, "✅ Sticker Sent!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, "✅ Sent!", Toast.LENGTH_SHORT).show()
                         }
                     } else {
-                        Log.w(TAG, "❌ App rejected commitContent, attempting Intent Fallback...")
-                        try {
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = finalMimeType
-                                putExtra(Intent.EXTRA_STREAM, finalUri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                setPackage(editorInfo.packageName)
-                            }
-                            ctx.startActivity(shareIntent)
-                            success = true
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Intent Fallback failed: ${e.message}")
-                        }
+                        Log.w(TAG, "❌ commitContent returned false on attempt $attempts")
+                        // Don't use Intent fallback - it doesn't work from keyboard context
+                        // Just retry with delay, the InputConnection might not be ready yet
+                        delay(500)
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "❌ Attempt $attempts failed: ${e.message}")
-                    delay(500)
+                    delay(400)
                 }
             }
-
+            
             if (!success) {
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(this@DeshKeyboardService, "Failed to send media", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@DeshKeyboardService, "This app doesn't support inline GIFs", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -746,6 +730,7 @@ class DeshKeyboardService : InputMethodService() {
             unregisterReceiver(locationReadyReceiver)
         } catch (ignore: Exception) {}
         speechToTextHandler?.destroy()
+        (inputLogicHandler as? InputLogicHandler)?.destroy()
         scope.cancel()
         lifecycleOwner?.javaClass?.getMethod("onDestroy")?.invoke(lifecycleOwner)
         viewModelStoreOwner.viewModelStore.clear()

@@ -22,7 +22,12 @@ class SuggestionManager(private val context: Context) {
         val normalized = currentWord.lowercase()
         val suggestions = mutableListOf<String>()
         
-        // 1. Literal Word (Always first)
+        // 1. Phonetic Transliteration (Hindi script)
+        if (PhoneticTransliterator.hasMapping(normalized)) {
+            suggestions.add(PhoneticTransliterator.transliterate(normalized))
+        }
+
+        // 2. Literal Word (Always keep the English input too)
         suggestions.add(currentWord)
         
         // 2. Best Match for Auto-correct (will be at index 1 for UI highlighting)

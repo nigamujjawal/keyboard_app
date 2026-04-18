@@ -103,7 +103,8 @@ fun DeshKeyboardUIScreen(
     shayariViewModel: ShayariViewModel = remember { ShayariViewModel() },
     jokesViewModel: JokesViewModel = remember { JokesViewModel() },
     clipboardHistoryViewModel: ClipboardHistoryViewModel? = null,
-    recentEmojiViewModel: RecentEmojiViewModel? = null
+    recentEmojiViewModel: RecentEmojiViewModel? = null,
+    onPhoneticModeChange: (Boolean) -> Unit = {}
 ) {
 
 
@@ -136,13 +137,27 @@ fun DeshKeyboardUIScreen(
     var translationResult by remember { mutableStateOf("") }
     
     val stickerViewModel: StickerViewModel = remember { StickerViewModel() }
-
+    
+    // Auto-trigger Voice Typing if selected as primary layout from Home
+    LaunchedEffect(Unit) {
+        if (currentLayout.contains("Voice", true)) {
+            activeFeature = "Voice"
+            voiceViewModel.isVoiceVisible = true
+            onMicClick()
+        }
+    }
     val gifImageLoader = remember {
         ImageLoader.Builder(context)
             .components {
                 if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())
             }
             .build()
+    }
+
+    // Enhanced Phonetic Mode Detection
+    val isPhoneticMode = currentLayout.contains("abc", true) || (currentLayout.contains("→") && currentLayout.contains("\u0939"))
+    LaunchedEffect(isPhoneticMode) {
+        onPhoneticModeChange(isPhoneticMode)
     }
 
     LaunchedEffect(translationInput, sourceLang, targetLang) {
@@ -368,9 +383,9 @@ fun DeshKeyboardUIScreen(
                         },
                         transitionSpec = {
                             if (targetState == "Grid" || initialState == "Grid") {
-                                (fadeIn(tween(250)) + scaleIn(initialScale = 0.95f)).togetherWith(fadeOut(tween(150)))
+                                (fadeIn(tween(20)) + scaleIn(initialScale = 0.95f)).togetherWith(fadeOut(tween(20)))
                             } else {
-                                (fadeIn(tween(200)) + slideInVertically(initialOffsetY = { it / 10 }, animationSpec = tween(200, easing = LinearOutSlowInEasing))).togetherWith(fadeOut(tween(150)))
+                                (fadeIn(tween(20)) + slideInVertically(initialOffsetY = { it / 10 }, animationSpec = tween(20, easing = LinearOutSlowInEasing))).togetherWith(fadeOut(tween(20)))
                             }
                         },
                         label = "keyboard_context"
@@ -475,6 +490,11 @@ fun DeshKeyboardUIScreen(
                                     }
                                     activeFeature = "Main"
                                     voiceViewModel.isVoiceVisible = false
+                                    // Fallback to English if we were in pure Voice mode
+                                    if (currentLayout.contains("Voice", true)) {
+                                        currentLayout = "English"
+                                        settings.selectedLayout = "English"
+                                    }
                                 }
                             )
                             "NumberPad" -> NumberPadKeyboard(
@@ -578,6 +598,19 @@ fun DeshKeyboardUIScreen(
                                     )
                                     else -> HindiKeyboard(
                                         onKeyPress = { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
+                                        isShiftActive = isShiftActive || isCapsLock,
+                                        isCapsLock = isCapsLock,
+                                        onShiftChange = { 
+                                            val now = System.currentTimeMillis()
+                                            if (now - lastShiftClickTime < 300) {
+                                                isCapsLock = !isCapsLock
+                                                isShiftActive = isCapsLock
+                                            } else {
+                                                isShiftActive = it
+                                                if (!it) isCapsLock = false
+                                            }
+                                            lastShiftClickTime = now
+                                        },
                                         onDelete = onDelete,
                                         onSpace = onSpace,
                                         onEnter = onEnter,
@@ -587,6 +620,13 @@ fun DeshKeyboardUIScreen(
                                         textColor = textColor,
                                         funcKeyColor = themeFuncKeyColor,
                                         onFeedback = triggerFeedback,
+                                        onPos = { t, c ->
+                                            boxCoords.value?.let { parent ->
+                                                val rect = parent.localBoundingBoxOf(c)
+                                                keyPos[t] = rect
+                                            }
+                                        },
+                                        isGlideActive = glidePath.isNotEmpty(),
                                         onEmoji = { isEmoji = true; isSymbols = false },
                                         showBorders = showKeyBorders,
                                         fontViewModel = fontViewModel
@@ -646,7 +686,7 @@ fun GboardDynamicHeader(
                 suggestions.isNotEmpty() -> "Suggestions"
                 else -> "Icons"
             },
-            transitionSpec = { fadeIn(tween(200)).togetherWith(fadeOut(tween(200))) },
+            transitionSpec = { fadeIn(tween(80)).togetherWith(fadeOut(tween(80))) },
             label = "header_state"
         ) { state ->
             Row(
@@ -855,9 +895,9 @@ fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShif
             GboardKey(fontViewModel.applyFont(label), "", Modifier.weight(1f), { onKeyPress(label); if(isShiftActive && !isCapsLock) onShiftChange(false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
         } }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            // Updated Shift Key with Triple-State Support
-            val shiftColor = if (isShiftActive) GboardTeal else funcKeyColor
-            val shiftIconColor = if (isShiftActive) Color.White else textColor
+            // Updated Shift Key with Triple-State Support (Gboard Style)
+            val shiftColor = if (isShiftActive || isCapsLock) GboardTeal else funcKeyColor
+            val shiftIconColor = if (isShiftActive || isCapsLock) Color.White else textColor
             
             GboardFuncKey(
                 modifier = Modifier.weight(1.3f), 
@@ -866,7 +906,11 @@ fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShif
                 showBorders = showBorders
             ) { 
                 Icon(
-                    imageVector = if (isShiftActive) Icons.Default.VerticalAlignTop else Icons.Default.ArrowUpward, 
+                    imageVector = when {
+                        isCapsLock -> Icons.Default.VerticalAlignTop
+                        isShiftActive -> Icons.Default.ArrowUpward
+                        else -> Icons.Default.ArrowUpward
+                    }, 
                     contentDescription = "Shift", 
                     tint = shiftIconColor, 
                     modifier = Modifier.size(22.dp)
@@ -892,11 +936,30 @@ fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShif
     }
 }
 @Composable
-fun HindiKeyboard(onKeyPress: (String) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, onLanguageSwitch: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, onEmoji: () -> Unit, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }) {
+fun HindiKeyboard(
+    onKeyPress: (String) -> Unit,
+    isShiftActive: Boolean,
+    onShiftChange: (Boolean) -> Unit,
+    onDelete: () -> Unit,
+    onSpace: () -> Unit,
+    onEnter: () -> Unit,
+    onSymbols: () -> Unit,
+    onLanguageSwitch: () -> Unit,
+    keyColor: Color,
+    textColor: Color,
+    funcKeyColor: Color,
+    onFeedback: () -> Unit,
+    onPos: ((String, LayoutCoordinates) -> Unit)? = null,
+    isGlideActive: Boolean = false,
+    onEmoji: () -> Unit = {},
+    isCapsLock: Boolean = false,
+    showBorders: Boolean = true,
+    fontViewModel: FontViewModel = remember { FontViewModel() }
+) {
     EnglishKeyboard(
         onKeyPress = onKeyPress,
-        isShiftActive = false,
-        onShiftChange = {},
+        isShiftActive = isShiftActive,
+        onShiftChange = onShiftChange,
         onDelete = onDelete,
         onSpace = onSpace,
         onEnter = onEnter,
@@ -906,7 +969,10 @@ fun HindiKeyboard(onKeyPress: (String) -> Unit, onDelete: () -> Unit, onSpace: (
         textColor = textColor,
         funcKeyColor = funcKeyColor,
         onFeedback = onFeedback,
+        onPos = onPos,
+        isGlideActive = isGlideActive,
         onEmoji = onEmoji,
+        isCapsLock = isCapsLock,
         showBorders = showBorders,
         fontViewModel = fontViewModel
     )
@@ -1077,18 +1143,18 @@ fun GboardKey(
             onFeedback()
         }
     }
-    val animatedColor by animateColorAsState(if (isPressed) bgColor.copy(alpha = 0.8f) else bgColor, tween(100))
-    val scale by animateFloatAsState(if (isPressed) 0.96f else 1f, tween(100))
-    val shadowElev = if (isPressed || !showBorders) 0.dp else 1.dp
+    val animatedColor by animateColorAsState(if (isPressed) bgColor.copy(alpha = 0.8f) else bgColor, tween(40))
+    val scale by animateFloatAsState(if (isPressed) 0.96f else 1f, tween(40))
+    val shadowElev = if (isPressed || !showBorders) 0.dp else 0.2.dp
 
     Box(
         modifier = modifier
             .height(44.dp)
             .scale(scale)
             .onGloballyPositioned { if(onPos!=null && text.isNotEmpty()) onPos(if(text.length==1) text.lowercase() else text, it) }
-            .shadow(elevation = shadowElev, shape = RoundedCornerShape(5.dp))
-            .background(animatedColor, RoundedCornerShape(5.dp))
-            .border(if(showBorders) 0.5.dp else 0.dp, Color.Black.copy(alpha = if(showBorders) 0.1f else 0f), RoundedCornerShape(5.dp))
+            .shadow(elevation = shadowElev, shape = RoundedCornerShape(4.dp))
+            .background(animatedColor, RoundedCornerShape(4.dp))
+            .border(if(showBorders) 0.5.dp else 0.dp, Color.Black.copy(alpha = if(showBorders) 0.1f else 0f), RoundedCornerShape(4.dp))
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -1108,8 +1174,8 @@ fun GboardKey(
         // Pop-up Preview (Visual "Pop")
         AnimatedVisibility(
             visible = isPressed && text.isNotEmpty() && !isGlideActive,
-            enter = fadeIn(tween(50)) + scaleIn(initialScale = 0.8f, animationSpec = tween(100, easing = OvershootInterpolator(2f).toEasing())),
-            exit = fadeOut(tween(50))
+            enter = fadeIn(tween(20)) + scaleIn(initialScale = 0.8f, animationSpec = tween(30, easing = OvershootInterpolator(2f).toEasing())),
+            exit = fadeOut(tween(20))
         ) {
             Box(
                 modifier = Modifier
@@ -1144,8 +1210,8 @@ fun GboardFuncKey(modifier: Modifier = Modifier, onClick: () -> Unit, bgColor: C
             onFeedback?.invoke()
         }
     }
-    LaunchedEffect(isPressed) { if (isPressed && autoRepeat) { delay(400); while (isPressed) { onClick(); delay(80) } } }
-    Box(modifier = modifier.height(44.dp).shadow(if(showBorders && !isPressed) 0.5.dp else 0.dp, RoundedCornerShape(5.dp)).clip(RoundedCornerShape(5.dp)).background(if (isPressed) bgColor.copy(alpha = 0.8f) else bgColor).clickable(interactionSource = interactionSource, indication = null, onClick = onClick), contentAlignment = Alignment.Center, content = content)
+    LaunchedEffect(isPressed) { if (isPressed && autoRepeat) { delay(300); while (isPressed) { onClick(); delay(60) } } }
+    Box(modifier = modifier.height(44.dp).shadow(if(showBorders && !isPressed) 0.2.dp else 0.dp, RoundedCornerShape(4.dp)).clip(RoundedCornerShape(4.dp)).background(if (isPressed) bgColor.copy(alpha = 0.8f) else bgColor).clickable(interactionSource = interactionSource, indication = null, onClick = onClick), contentAlignment = Alignment.Center, content = content)
 }
 @Composable
 fun TranslationKeyboard(

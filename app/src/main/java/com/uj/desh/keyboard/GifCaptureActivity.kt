@@ -194,24 +194,28 @@ class GifCaptureActivity : ComponentActivity() {
                     onGifCaptured = { uri ->
                         Toast.makeText(this, "GIF Ready!", Toast.LENGTH_SHORT).show()
 
-                        val prefs = getSharedPreferences("gif_prefs", Context.MODE_PRIVATE)
-                        prefs.edit().apply {
-                            putBoolean("has_new_gif", true)
-                            putString("latest_gif_uri", uri.toString())
-                            apply()
-                        }
-
+                        // Store the raw file URI - the service will copy to external cache
                         SharedState.pendingGifUri = uri
                         SharedState.isNewGifAvailable = true
 
+                        // Also persist for recovery
+                        val prefs = getSharedPreferences("media_prefs", Context.MODE_PRIVATE)
+                        prefs.edit().apply {
+                            putBoolean("has_new_media", true)
+                            putString("latest_media_uri", uri.toString())
+                            putString("latest_media_mime", "image/gif")
+                            apply()
+                        }
+
+                        // Notify the keyboard service via broadcast
                         val broadcastIntent = Intent("com.uj.desh.GIF_READY").apply {
                             setPackage(packageName)
                             data = uri
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             putExtra("uri", uri.toString())
                         }
                         sendBroadcast(broadcastIntent)
 
+                        // Trigger keyboard to reappear
                         DeshKeyboardService.instance?.requestShowSelf(0)
 
                         finish()
@@ -293,7 +297,7 @@ fun CameraContent(
     var flipRotation by remember { mutableStateOf(0f) }
     val animatedFlipRotation by animateFloatAsState(
         targetValue = flipRotation,
-        animationSpec = tween(durationMillis = 300),
+        animationSpec = tween(durationMillis = 100),
         label = "flipRotation"
     )
 
