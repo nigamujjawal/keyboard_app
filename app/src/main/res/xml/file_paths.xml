@@ -4,6 +4,7 @@
     <cache-path name="gif_cache" path="gifs/" />
     <external-cache-path name="my_external_cache" path="." />
     <external-cache-path name="shared_gifs" path="shared_gifs/" />
+    <external-cache-path name="shared_media" path="shared_media/" />
     <files-path name="my_files" path="." />
     <files-path name="shared_media" path="shared_media/" />
 </paths>

@@ -350,7 +350,7 @@ class DeshKeyboardService : InputMethodService() {
                     onEnter = { inputLogicHandler.handleEnter() },
                     suggestions = currentSuggestions,
                     onSuggestionClick = { suggestion -> inputLogicHandler.handleSuggestionSelection(suggestion) },
-                    onCommitContent = { uri, desc, mime -> handleGifCommit(uri, desc, mime) },
+                    onCommitContent = { uri, desc, mime -> handleContentCommit(uri, desc, mime) },
                     onMicClick = { handleVoiceClick() },
                     onCreateGifClick = { launchGifCapture() },
                     onShareLocationClick = { handleShareLocation() },
@@ -371,32 +371,42 @@ class DeshKeyboardService : InputMethodService() {
         return composeView!!
     }
 
-    private fun handleTextStickerCommit(uri: Uri, description: String, mimeType: String) {
-        Log.i(TAG, "📝 Text Sticker received: $uri ($mimeType)")
+    /**
+     * Unified handler for all inline content (GIFs, WebP stickers, etc.)
+     * - WebP stickers from our app: send directly (already have valid FileProvider URI)
+     * - GIFs from external sources: copy to external cache first
+     */
+    private fun handleContentCommit(uri: Uri, description: String, mimeType: String) {
+        Log.i(TAG, "📦 Content commit: $uri ($mimeType)")
 
-        val editorInfo = currentInputEditorInfo ?: return
+        // Stickers from our TextStickerViewModel already have a valid FileProvider URI
+        // Skip redundant file copy — send directly for instant delivery
+        if (uri.authority == "com.uj.desh.fileprovider" && (mimeType == "image/png" || mimeType == "image/webp")) {
+            Log.d(TAG, "✅ Direct sticker send — skipping file copy")
+            Toast.makeText(this, "📤 Sending Sticker...", Toast.LENGTH_SHORT).show()
+            commitLocalGifWithRetry(uri, description, mimeType)
+            return
+        }
 
-        val mimeTypes = EditorInfoCompat.getContentMimeTypes(editorInfo)
-        Log.d(TAG, "Editor supports: ${mimeTypes.joinToString()}, sending: $mimeType")
-
+        // For GIFs and other content, copy to external cache for safe sharing
         scope.launch(Dispatchers.IO) {
             try {
-                // Prepare the sticker file for delivery
-                val ext = if (mimeType.contains("png")) "png" else "webp"
-                val outDir = File(filesDir, "shared_media").apply { mkdirs() }
-                val handoverFile = File(outDir, "text_sticker_${System.currentTimeMillis()}.$ext")
+                val ext = when {
+                    mimeType.contains("png") -> "png"
+                    mimeType.contains("webp") -> "webp"
+                    else -> "gif"
+                }
+                val outDir = File(externalCacheDir, "shared_media").apply { mkdirs() }
+                val handoverFile = File(outDir, "content_${System.currentTimeMillis()}.$ext")
 
-                // Copy the sticker to the shared location
                 val inputStream = try {
-                    if (uri.scheme == "content" || uri.scheme == "android.resource") {
-                        contentResolver.openInputStream(uri)
-                    } else if (uri.scheme == "file") {
-                        File(uri.path ?: "").inputStream()
-                    } else {
-                        URL(uri.toString()).openStream()
+                    when (uri.scheme) {
+                        "content", "android.resource" -> contentResolver.openInputStream(uri)
+                        "file" -> File(uri.path ?: "").inputStream()
+                        else -> URL(uri.toString()).openStream()
                     }
                 } catch (e: Exception) {
-                    Log.e(TAG, "Failed to open sticker stream: ${e.message}")
+                    Log.e(TAG, "Failed to open content stream: ${e.message}")
                     null
                 }
 
@@ -407,7 +417,7 @@ class DeshKeyboardService : InputMethodService() {
                 }
 
                 if (!handoverFile.exists() || handoverFile.length() == 0L) {
-                    Log.e(TAG, "Sticker file preparation failed")
+                    Log.e(TAG, "Content file preparation failed")
                     return@launch
                 }
 
@@ -418,7 +428,6 @@ class DeshKeyboardService : InputMethodService() {
                 )
 
                 withContext(Dispatchers.Main) {
-                    // Store for recovery if focus is lost
                     getSharedPreferences("media_prefs", MODE_PRIVATE).edit()
                         .putString("latest_media_uri", finalUri.toString())
                         .putString("latest_media_mime", mimeType)
@@ -428,7 +437,7 @@ class DeshKeyboardService : InputMethodService() {
                     commitLocalGifWithRetry(finalUri, description, mimeType)
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Text sticker delivery error: ${e.message}")
+                Log.e(TAG, "Content delivery error: ${e.message}")
             }
         }
     }

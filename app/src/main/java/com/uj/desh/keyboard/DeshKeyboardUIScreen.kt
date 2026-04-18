@@ -245,7 +245,36 @@ fun DeshKeyboardUIScreen(
                 // Tap Guard: If we just committed a Glide Swipe, ignore phantom taps for 150ms
                 val timeSinceGlide = System.currentTimeMillis() - lastGlideCommitTime
                 if (timeSinceGlide > 150) {
-                    onKeyPress(text)
+                    if (isTextStickerActive) {
+                        // Route text to sticker preview instead of input field
+                        textStickerViewModel.inputText += text
+                    } else {
+                        onKeyPress(text)
+                    }
+                }
+            }
+            val stickerAwareDelete = {
+                if (isTextStickerActive && textStickerViewModel.inputText.isNotEmpty()) {
+                    textStickerViewModel.inputText = textStickerViewModel.inputText.dropLast(1)
+                } else {
+                    onDelete()
+                }
+            }
+            val stickerAwareSpace = {
+                if (isTextStickerActive) {
+                    textStickerViewModel.inputText += " "
+                } else {
+                    onSpace()
+                }
+            }
+            val stickerAwareEnter = {
+                if (isTextStickerActive && textStickerViewModel.inputText.isNotEmpty()) {
+                    // Enter sends the sticker
+                    textStickerViewModel.createTextSticker(context) { uri ->
+                        onCommitContent(uri, "Desh Sticker", "image/png")
+                    }
+                } else {
+                    onEnter()
                 }
             }
             // Stickers are now integrated into GboardDynamicHeader
@@ -270,17 +299,14 @@ fun DeshKeyboardUIScreen(
                 isVoiceActive = activeFeature == "Voice",
                 onGridToggle = { isGridMenu = !isGridMenu },
                 onStickers = { activeFeature = "Stickers"; isGridMenu = false; isEmoji = false; isSymbols = false; isNumberPad = false },
-                onStickerClick = { style ->
-                    android.widget.Toast.makeText(context, "Step 1: UI Received", android.widget.Toast.LENGTH_SHORT).show()
-                    textStickerViewModel.createTextSticker(context, style) { uri ->
-                        android.widget.Toast.makeText(context, "Step 2: File Created", android.widget.Toast.LENGTH_SHORT).show()
-                        onCommitContent(uri, "Desh Sticker", "image/webp")
-                    }
+                onStickerClick = { uri ->
+                    onCommitContent(uri, "Desh Sticker", "image/png")
                 },
                 onClipboard = { activeFeature = "Clipboard"; isGridMenu = false; isEmoji = false; isSymbols = false; isNumberPad = false },
                 onTranslate = { activeFeature = "Translate"; isGridMenu = false; isEmoji = false; isSymbols = false; isNumberPad = false },
                 onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
                 fontViewModel = fontViewModel,
+                textStickerViewModel = textStickerViewModel,
                 isTextStickerActive = isTextStickerActive,
                 onTextStickerToggle = onTextStickerToggle,
                 onMic = { 
@@ -428,14 +454,14 @@ fun DeshKeyboardUIScreen(
                             )
                             "TextStickers" -> {
                                 when (currentLayout) {
-                                    "\u0905\u0915\u094D\u0937\u0930" -> AksharKeyboard({ txt -> onKeyPress(fontViewModel.applyFont(txt)) }, onDelete, onSpace, onEnter, { isSymbols = true; isEmoji = false }, cycleLayout, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, { isEmoji = true; isSymbols = false }, showBorders = showKeyBorders, fontViewModel = fontViewModel)
+                                    "\u0905\u0915\u094D\u0937\u0930" -> AksharKeyboard({ txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) }, stickerAwareDelete, stickerAwareSpace, stickerAwareEnter, { isSymbols = true; isEmoji = false }, cycleLayout, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, { isEmoji = true; isSymbols = false }, showBorders = showKeyBorders, fontViewModel = fontViewModel)
                                     else -> EnglishKeyboard(
-                                        onKeyPress = { txt -> onKeyPress(fontViewModel.applyFont(txt)) },
+                                        onKeyPress = { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
                                         isShiftActive = isShiftActive,
                                         onShiftChange = { isShiftActive = it },
-                                        onDelete = onDelete,
-                                        onSpace = onSpace,
-                                        onEnter = onEnter,
+                                        onDelete = stickerAwareDelete,
+                                        onSpace = stickerAwareSpace,
+                                        onEnter = stickerAwareEnter,
                                         onSymbols = { isSymbols = true; isEmoji = false },
                                         onLanguageSwitch = cycleLayout,
                                         keyColor = themeKeyColor,
@@ -483,7 +509,7 @@ fun DeshKeyboardUIScreen(
                                 voiceViewModel = voiceViewModel,
                                 textColor = textColor,
                                 onToggle = { onMicClick() },
-                                onDelete = onDelete,
+                                onDelete = stickerAwareDelete,
                                 onExit = {
                                     if (voiceViewModel.voiceState == STTState.LISTENING) {
                                         onMicClick()
@@ -499,8 +525,8 @@ fun DeshKeyboardUIScreen(
                             )
                             "NumberPad" -> NumberPadKeyboard(
                                 onKeyPress = onKeyPress,
-                                onDelete = onDelete,
-                                onEnter = onEnter,
+                                onDelete = stickerAwareDelete,
+                                onEnter = stickerAwareEnter,
                                 onABC = { isNumberPad = false },
                                 textColor = textColor,
                                 keyColor = themeKeyColor,
@@ -536,7 +562,7 @@ fun DeshKeyboardUIScreen(
                             )
                             "Emoji" -> EmojiKeyboard(
                                 onEmojiPress = safeOnKeyPress,
-                                onDelete = onDelete,
+                                onDelete = stickerAwareDelete,
                                 onBack = { isEmoji = false },
                                 funcKeyColor = themeFuncKeyColor,
                                 textColor = textColor,
@@ -556,11 +582,11 @@ fun DeshKeyboardUIScreen(
                                 textColor = textColor,
                                 viewModel = jokesViewModel
                             )
-                            "Symbols" -> SymbolsKeyboard(safeOnKeyPress, onDelete, onSpace, { isSymbols = false }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, showBorders = showKeyBorders)
+                            "Symbols" -> SymbolsKeyboard(safeOnKeyPress, stickerAwareDelete, stickerAwareSpace, { isSymbols = false }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, showBorders = showKeyBorders)
                             else -> {
                                 when {
-                                    state.contains("Handwriting", true) -> HandwritingKeyboard(onDelete, onSpace, onEnter, { settings.selectedLayout = "English"; currentLayout = "English" }, handwritingManager, { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, fontViewModel = fontViewModel)
-                                    state.contains("\u0905\u0915\u094D\u0937\u0930", true) -> AksharKeyboard({ txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) }, onDelete, onSpace, onEnter, { isSymbols = true; isEmoji = false }, cycleLayout, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, { isEmoji = true; isSymbols = false }, showBorders = showKeyBorders, fontViewModel = fontViewModel)
+                                    state.contains("Handwriting", true) -> HandwritingKeyboard(stickerAwareDelete, stickerAwareSpace, stickerAwareEnter, { settings.selectedLayout = "English"; currentLayout = "English" }, handwritingManager, { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, fontViewModel = fontViewModel)
+                                    state.contains("\u0905\u0915\u094D\u0937\u0930", true) -> AksharKeyboard({ txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) }, stickerAwareDelete, stickerAwareSpace, stickerAwareEnter, { isSymbols = true; isEmoji = false }, cycleLayout, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, { isEmoji = true; isSymbols = false }, showBorders = showKeyBorders, fontViewModel = fontViewModel)
                                     state.contains("English", true) -> EnglishKeyboard(
                                         onKeyPress = { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
                                         isShiftActive = isShiftActive || isCapsLock,
@@ -576,9 +602,9 @@ fun DeshKeyboardUIScreen(
                                             }
                                             lastShiftClickTime = now
                                         },
-                                        onDelete = onDelete,
-                                        onSpace = onSpace,
-                                        onEnter = onEnter,
+                                        onDelete = stickerAwareDelete,
+                                        onSpace = stickerAwareSpace,
+                                        onEnter = stickerAwareEnter,
                                         onSymbols = { isSymbols = true; isEmoji = false },
                                         onLanguageSwitch = cycleLayout,
                                         keyColor = themeKeyColor,
@@ -611,9 +637,9 @@ fun DeshKeyboardUIScreen(
                                             }
                                             lastShiftClickTime = now
                                         },
-                                        onDelete = onDelete,
-                                        onSpace = onSpace,
-                                        onEnter = onEnter,
+                                        onDelete = stickerAwareDelete,
+                                        onSpace = stickerAwareSpace,
+                                        onEnter = stickerAwareEnter,
                                         onSymbols = { isSymbols = true; isEmoji = false },
                                         onLanguageSwitch = cycleLayout,
                                         keyColor = themeKeyColor,
@@ -657,11 +683,12 @@ fun GboardDynamicHeader(
     isVoiceActive: Boolean = false,
     onGridToggle: () -> Unit = {},
     onStickers: () -> Unit = {},
-    onStickerClick: (TextStickerViewModel.StickerStyle) -> Unit = {},
+    onStickerClick: (Uri) -> Unit = {},
     onClipboard: () -> Unit = {},
     onTranslate: () -> Unit = {},
     onSettings: () -> Unit = {},
     fontViewModel: FontViewModel = remember { FontViewModel() },
+    textStickerViewModel: TextStickerViewModel? = null,
     isTextStickerActive: Boolean = false,
     onTextStickerToggle: (Boolean) -> Unit = {},
     onMic: () -> Unit = {}
@@ -699,30 +726,60 @@ fun GboardDynamicHeader(
                             modifier = Modifier.fillMaxSize(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Close, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).padding(start=8.dp).clickable { onTextStickerToggle(false) })
-                            
-                            LazyRow(
-                                modifier = Modifier.weight(1f).padding(start = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            Icon(
+                                Icons.Default.Close, null,
+                                tint = textColor.copy(0.6f),
+                                modifier = Modifier.size(24.dp).clickable { onTextStickerToggle(false) }
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            // Live sticker preview — tappable to send
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .padding(vertical = 4.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White)
+                                    .border(1.dp, Color(0xFFE0E0E0), RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        val vm = textStickerViewModel
+                                        if (vm != null && vm.inputText.isNotEmpty()) {
+                                            vm.createTextSticker(uiContext) { uri ->
+                                                onStickerClick(uri)
+                                            }
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
-                                items(TextStickerViewModel.StickerStyle.entries.size) { index ->
-                                    val style = TextStickerViewModel.StickerStyle.entries[index]
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(textColor.copy(0.1f))
-                                            .clickable { onStickerClick(style) }
-                                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            text = style.label,
-                                            color = Color(style.primaryColor),
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 14.sp
-                                        )
+                                val previewText = textStickerViewModel?.inputText ?: ""
+                                Text(
+                                    text = previewText.ifEmpty { "Type something" },
+                                    color = if (previewText.isEmpty()) Color.LightGray else Color(0xFF2D2D2D),
+                                    fontSize = 18.sp,
+                                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Cursive,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            // Send button
+                            Icon(
+                                Icons.AutoMirrored.Filled.Send, "Send Sticker",
+                                tint = GboardTeal,
+                                modifier = Modifier.size(24.dp).clickable {
+                                    val vm = textStickerViewModel
+                                    if (vm != null && vm.inputText.isNotEmpty()) {
+                                        vm.createTextSticker(uiContext) { uri ->
+                                            onStickerClick(uri)
+                                        }
                                     }
                                 }
-                            }
+                            )
                         }
                     }
                     "Grid" -> {
@@ -2546,80 +2603,3 @@ fun FontSelectionStrip(viewModel: FontViewModel, textColor: Color) {
     }
 }
 
-@Composable
-fun StickerSuggestionStrip(
-    viewModel: TextStickerViewModel,
-    textColor: Color,
-    onSend: (TextStickerViewModel.StickerStyle) -> Unit,
-    onManualSend: (TextStickerViewModel.StickerStyle) -> Unit = {},
-    onClose: () -> Unit
-) {
-    val context = LocalContext.current
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .padding(horizontal = 4.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        if (viewModel.inputText.isEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp)) {
-                Icon(
-                    Icons.Default.Close, 
-                    null, 
-                    tint = textColor.copy(0.4f), 
-                    modifier = Modifier.size(18.dp).clickable { onClose() }
-                )
-                Spacer(Modifier.width(12.dp))
-                Text("Type for sticker suggestions...", color = textColor.copy(0.4f), fontSize = 13.sp)
-            }
-        } else {
-            LazyRow(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp)
-            ) {
-                item {
-                    Icon(
-                        Icons.Default.Close, 
-                        null, 
-                        tint = textColor.copy(0.6f), 
-                        modifier = Modifier.size(20.dp).clickable { onClose() }
-                    )
-                }
-                
-                items(TextStickerViewModel.StickerStyle.entries.size) { index ->
-                    val style = TextStickerViewModel.StickerStyle.entries[index]
-
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(textColor.copy(0.12f))
-                            .border(1.dp, textColor.copy(0.15f), RoundedCornerShape(12.dp))
-                            .clickable {
-                                Log.d("DeshUI", "Sticker Clicked: $style")
-                                onSend(style)
-                            }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = viewModel.inputText,
-                            color = Color(style.primaryColor),
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 16.sp,
-                            style = TextStyle(
-                                shadow = Shadow(
-                                    color = Color(style.secondaryColor),
-                                    offset = Offset(2f, 2f),
-                                    blurRadius = 2f
-                                )
-                            )
-                        )
-                    }
-                }
-            }
-        }
-    }
-}

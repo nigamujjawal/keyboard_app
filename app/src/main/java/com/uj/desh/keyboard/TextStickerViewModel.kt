@@ -5,9 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.graphics.RectF
-import android.graphics.LinearGradient
-import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -16,136 +13,110 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import java.io.File
 import java.io.FileOutputStream
 
+/**
+ * ViewModel for creating transparent text stickers.
+ * Creates WebP images with transparent background and styled text.
+ * The text is rendered in italic/handwritten style matching the user's screenshots.
+ */
 class TextStickerViewModel : ViewModel() {
     var inputText by mutableStateOf("")
     var isVisible by mutableStateOf(false)
-    
-    // Style properties using Compose Color
-    var textColor by mutableStateOf(Color.White)
-    var outlineColor by mutableStateOf(Color.Black)
-    
-    enum class StickerStyle(val label: String, val primaryColor: Long, val secondaryColor: Long) {
-        CLASSIC("Classic", 0xFFFFFFFF, 0xFF000000),
-        NEON("Neon", 0xFF00FFFF, 0xFF0000FF),
-        COMIC("Comic", 0xFFFFFF00, 0xFFFF0000),
-        PINK("Pink", 0xFFFFC0CB, 0xFFFF1493)
-    }
 
     /**
-     * Creates a text sticker using pure Android Canvas drawing.
-     * This approach is 100% reliable in keyboard services (no window attachment needed).
+     * Creates a transparent text sticker using pure Android Canvas.
+     * - Background: Fully transparent
+     * - Text: Italic, dark color with slight shadow
+     * - Size: Auto-scaled to fit text, max 512px
      */
-    fun createTextSticker(context: Context, style: StickerStyle = StickerStyle.CLASSIC, onComplete: (Uri) -> Unit) {
-        val text = inputText.ifEmpty { "Sticker" }
+    fun createTextSticker(context: Context, onComplete: (Uri) -> Unit) {
+        val text = inputText.ifEmpty { "Type something" }
         val handler = Handler(Looper.getMainLooper())
 
         Thread {
             try {
-                val size = 512
-                val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bitmap)
-
-                val primaryInt = style.primaryColor.toInt()
-                val secondaryInt = style.secondaryColor.toInt()
-
-                // 1. Draw rounded rectangle background with gradient
-                val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = LinearGradient(
-                        0f, 0f, 0f, size.toFloat(),
-                        primaryInt, secondaryInt,
-                        Shader.TileMode.CLAMP
-                    )
-                }
-                val margin = 20f
-                val cornerRadius = 48f
-                val bgRect = RectF(margin, margin, size - margin, size - margin)
-                canvas.drawRoundRect(bgRect, cornerRadius, cornerRadius, bgPaint)
-
-                // 2. Draw border
-                val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0x66FFFFFF // semi-transparent white
-                    strokeWidth = 6f
-                    this.style = Paint.Style.STROKE
-                }
-                canvas.drawRoundRect(bgRect, cornerRadius, cornerRadius, borderPaint)
-
-                // 3. Draw shadow behind text
-                val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0x80000000.toInt() // semi-transparent black
-                    textSize = calculateTextSize(text, size - 120f)
-                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                    textAlign = Paint.Align.CENTER
-                    setShadowLayer(8f, 4f, 4f, 0x80000000.toInt())
+                // Measure text first to determine sticker size
+                val measurePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = 64f
+                    typeface = Typeface.create("cursive", Typeface.BOLD_ITALIC)
                 }
 
-                // 4. Draw main text (white, centered)
-                val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFFFFFFFF.toInt()
-                    textSize = calculateTextSize(text, size - 120f)
-                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                    textAlign = Paint.Align.CENTER
-                    setShadowLayer(4f, 2f, 2f, 0x40000000)
+                val maxWidth = 480f
+                val padding = 40f
+                val lines = wrapText(text, measurePaint, maxWidth - padding * 2)
+
+                // Auto-scale text size
+                var textSize = 64f
+                measurePaint.textSize = textSize
+                while (lines.size == 1 && measurePaint.measureText(text) > maxWidth - padding * 2 && textSize > 24f) {
+                    textSize -= 2f
+                    measurePaint.textSize = textSize
                 }
 
-                // Calculate text position (centered vertically)
-                val textBounds = android.graphics.Rect()
-                textPaint.getTextBounds(text, 0, text.length, textBounds)
-                
-                // Handle multi-line text
-                val maxWidth = size - 100f
-                val lines = wrapText(text, textPaint, maxWidth)
-                val lineHeight = textPaint.fontSpacing
+                val lineHeight = measurePaint.fontSpacing
                 val totalTextHeight = lineHeight * lines.size
-                val startY = (size - totalTextHeight) / 2f + textPaint.textSize * 0.35f
+
+                // Calculate bitmap dimensions
+                val bmpWidth = 512
+                val bmpHeight = (totalTextHeight + padding * 2 + 20).toInt().coerceIn(120, 512)
+
+                val bitmap = Bitmap.createBitmap(bmpWidth, bmpHeight, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                // Background is transparent (default for ARGB_8888)
+
+                // Draw text shadow
+                val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0x30000000 // very light shadow
+                    this.textSize = textSize
+                    typeface = Typeface.create("cursive", Typeface.BOLD_ITALIC)
+                    textAlign = Paint.Align.CENTER
+                }
+
+                // Draw main text
+                val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFF2D2D2D.toInt() // dark charcoal
+                    this.textSize = textSize
+                    typeface = Typeface.create("cursive", Typeface.BOLD_ITALIC)
+                    textAlign = Paint.Align.CENTER
+                    setShadowLayer(3f, 1f, 1f, 0x20000000)
+                }
+
+                val startY = padding + textPaint.textSize * 0.8f
+                val centerX = bmpWidth / 2f
 
                 for ((i, line) in lines.withIndex()) {
                     val y = startY + i * lineHeight
-                    canvas.drawText(line, size / 2f, y, shadowPaint)
-                    canvas.drawText(line, size / 2f, y, textPaint)
+                    canvas.drawText(line, centerX + 2f, y + 2f, shadowPaint)
+                    canvas.drawText(line, centerX, y, textPaint)
                 }
 
-                // 5. Save as WebP
-                val stickersDir = File(context.filesDir, "stickers").apply { mkdirs() }
-                val file = File(stickersDir, "text_sticker_${System.currentTimeMillis()}.webp")
+                // Save as PNG with transparency — PNG is universally accepted by messaging apps
+                val stickersDir = File(
+                    context.externalCacheDir ?: context.cacheDir,
+                    "shared_media"
+                ).apply { mkdirs() }
+                val file = File(stickersDir, "text_sticker_${System.currentTimeMillis()}.png")
                 FileOutputStream(file).use { out ->
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 95, out)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        bitmap.compress(Bitmap.CompressFormat.WEBP, 95, out)
-                    }
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                 }
                 bitmap.recycle()
 
                 val uri = FileProvider.getUriForFile(context, "com.uj.desh.fileprovider", file)
-                Log.d("TextStickerVM", "✅ Sticker created: $uri (${file.length()} bytes)")
+                Log.d("TextStickerVM", "✅ Transparent PNG sticker created: $uri (${file.length()} bytes)")
 
-                handler.post { onComplete(uri) }
+                handler.post {
+                    inputText = "" // Reset for next sticker
+                    onComplete(uri)
+                }
 
             } catch (e: Exception) {
                 Log.e("TextStickerVM", "❌ Sticker creation failed: ${e.message}", e)
             }
         }.start()
-    }
-
-    /** Auto-scale text size to fit within maxWidth */
-    private fun calculateTextSize(text: String, maxWidth: Float): Float {
-        val paint = Paint().apply {
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        var textSize = 72f
-        paint.textSize = textSize
-        while (paint.measureText(text) > maxWidth && textSize > 20f) {
-            textSize -= 2f
-            paint.textSize = textSize
-        }
-        return textSize
     }
 
     /** Wrap text into multiple lines that fit within maxWidth */
