@@ -26,23 +26,42 @@ import java.io.FileOutputStream
 class TextStickerViewModel : ViewModel() {
     var inputText by mutableStateOf("")
     var isVisible by mutableStateOf(false)
+    
+    // Available designs for the user to choose from
+    val designs = listOf(
+        StickerDesign("Classic", 0xFF2D2D2D.toInt(), 0x30000000, Typeface.create("cursive", Typeface.BOLD_ITALIC), "Cursive"),
+        StickerDesign("Neon Blue", 0xFF00E5FF.toInt(), 0xFF00B8D4.toInt().withAlpha(0.5f), Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD), "Neon"),
+        StickerDesign("Pink Glow", 0xFFFF4081.toInt(), 0xFFF50057.toInt().withAlpha(0.5f), Typeface.create("serif", Typeface.BOLD_ITALIC), "Elegant"),
+        StickerDesign("Gold", 0xFFFFD700.toInt(), 0xFFDAA520.toInt().withAlpha(0.5f), Typeface.create(Typeface.DEFAULT_BOLD, Typeface.BOLD), "Premium"),
+        StickerDesign("Vibrant Green", 0xFF00C853.toInt(), 0xFF1B5E20.toInt().withAlpha(0.5f), Typeface.create("monospace", Typeface.BOLD), "Modern"),
+        StickerDesign("Sunset", 0xFFFF6E40.toInt(), 0xFFDD2C00.toInt().withAlpha(0.5f), Typeface.create("cursive", Typeface.BOLD), "Sunset")
+    )
+    
+    var selectedDesign by mutableStateOf(designs[0])
+
+    data class StickerDesign(
+        val id: String,
+        val textColor: Int,
+        val shadowColor: Int,
+        val typeface: Typeface,
+        val label: String,
+        val shadowRadius: Float = 4f
+    )
 
     /**
      * Creates a transparent text sticker using pure Android Canvas.
-     * - Background: Fully transparent
-     * - Text: Italic, dark color with slight shadow
-     * - Size: Auto-scaled to fit text, max 512px
      */
     fun createTextSticker(context: Context, onComplete: (Uri) -> Unit) {
         val text = inputText.ifEmpty { "Type something" }
         val handler = Handler(Looper.getMainLooper())
+        val design = selectedDesign
 
         Thread {
             try {
                 // Measure text first to determine sticker size
                 val measurePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     textSize = 64f
-                    typeface = Typeface.create("cursive", Typeface.BOLD_ITALIC)
+                    typeface = design.typeface
                 }
 
                 val maxWidth = 480f
@@ -66,23 +85,22 @@ class TextStickerViewModel : ViewModel() {
 
                 val bitmap = Bitmap.createBitmap(bmpWidth, bmpHeight, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bitmap)
-                // Background is transparent (default for ARGB_8888)
 
-                // Draw text shadow
+                // Draw text shadow layer
                 val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0x30000000 // very light shadow
+                    color = design.shadowColor
                     this.textSize = textSize
-                    typeface = Typeface.create("cursive", Typeface.BOLD_ITALIC)
+                    typeface = design.typeface
                     textAlign = Paint.Align.CENTER
                 }
 
-                // Draw main text
+                // Draw main text layer
                 val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFF2D2D2D.toInt() // dark charcoal
+                    color = design.textColor
                     this.textSize = textSize
-                    typeface = Typeface.create("cursive", Typeface.BOLD_ITALIC)
+                    typeface = design.typeface
                     textAlign = Paint.Align.CENTER
-                    setShadowLayer(3f, 1f, 1f, 0x20000000)
+                    setShadowLayer(design.shadowRadius, 1f, 1f, design.shadowColor)
                 }
 
                 val startY = padding + textPaint.textSize * 0.8f
@@ -90,7 +108,7 @@ class TextStickerViewModel : ViewModel() {
 
                 for ((i, line) in lines.withIndex()) {
                     val y = startY + i * lineHeight
-                    canvas.drawText(line, centerX + 2f, y + 2f, shadowPaint)
+                    canvas.drawText(line, centerX + 1f, y + 1f, shadowPaint)
                     canvas.drawText(line, centerX, y, textPaint)
                 }
 
@@ -117,6 +135,11 @@ class TextStickerViewModel : ViewModel() {
                 Log.e("TextStickerVM", "❌ Sticker creation failed: ${e.message}", e)
             }
         }.start()
+    }
+    
+    private fun Int.withAlpha(alpha: Float): Int {
+        val a = (alpha * 255).toInt().coerceIn(0, 255)
+        return (this and 0x00FFFFFF) or (a shl 24)
     }
 
     /** Wrap text into multiple lines that fit within maxWidth */

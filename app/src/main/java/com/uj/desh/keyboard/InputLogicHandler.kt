@@ -1,197 +1,15 @@
-//package com.uj.desh.keyboard
-//
-//import android.content.Context
-//import android.os.Handler
-//import android.os.Looper
-//import android.view.KeyEvent
-//import android.view.inputmethod.InputConnection
-//
-///**
-// * Handle input events and suggestion logic like HeliBoard's InputLogic.
-// */
-//class InputLogicHandler(
-//    context: Context,
-//    private val onUpdateSuggestions: (List<String>) -> Unit,
-//    private val onUpdateQuery: (String) -> Unit = {}
-//) {
-//    private val suggestionManager = SuggestionManager(context)
-//    private var currentInputConnection: InputConnection? = null
-//    private val mainHandler = Handler(Looper.getMainLooper())
-//
-//    // Tracks current word being composed
-//    private val composingText = StringBuilder()
-//
-//    fun setInputConnection(ic: InputConnection?) {
-//        currentInputConnection = ic
-//        // Reset state on connection change
-//        resetComposingState()
-//    }
-//
-//    fun resetComposingState() {
-//        if (composingText.isNotEmpty()) {
-//            composingText.clear()
-//            onUpdateSuggestions(emptyList())
-//            onUpdateQuery("")
-//        }
-//    }
-//
-//
-//    fun handleText(text: String) {
-//        currentInputConnection?.let { ic ->
-//            val isSingleChar = text.length == 1 || (text.length == 2 && Character.isSurrogatePair(text[0], text[1]))
-//            if (isSingleChar && (text.any { it.isLetter() || it.isDigit() } || text.any { Character.isLetter(it.toInt()) })) {
-//                composingText.append(text)
-//                ic.setComposingText(composingText.toString(), 1)
-//                updateSuggestions()
-//                onUpdateQuery(composingText.toString())
-//            } else {
-//                // If it's punctuation or a full word, commit the existing composing text first
-//                commitWord()
-//                ic.commitText(text, 1)
-//            }
-//        }
-//    }
-//
-//    /**
-//     * Show partial speech results by setting them as composing text.
-//     */
-//    fun setPartialText(text: String) {
-//        currentInputConnection?.let { ic ->
-//            // If we were typing something manually, finish it first
-//            if (composingText.isNotEmpty()) {
-//                ic.finishComposingText()
-//                composingText.clear()
-//            }
-//            ic.setComposingText(text, 1)
-//        }
-//    }
-//
-//    /**
-//     * Commit the final speech recognition result.
-//     */
-//    fun commitFinalText(text: String) {
-//        currentInputConnection?.let { ic ->
-//            ic.commitText(text, 1)
-//            // Add a space after the recognized text for smoothness
-//            ic.commitText(" ", 1)
-//            composingText.clear()
-//        }
-//    }
-//
-//
-//    fun handleSpace() {
-//        commitWord()
-//        currentInputConnection?.commitText(" ", 1)
-//    }
-//
-//    private fun commitWord() {
-//        if (composingText.isNotEmpty()) {
-//            currentInputConnection?.finishComposingText()
-//            composingText.clear()
-//            onUpdateSuggestions(emptyList())
-//            onUpdateQuery("")
-//        }
-//    }
-//
-//    fun handleDelete() {
-//        currentInputConnection?.let { ic ->
-//            if (composingText.isNotEmpty()) {
-//                // Double check if the text in the editor actually has our composing text
-//                // to prevent duplication/jumping bugs.
-//                val before = ic.getTextBeforeCursor(composingText.length, 0)
-//                if (before == null || before.toString() != composingText.toString()) {
-//                    // Mismatch! Reset internal state and delete one character normally.
-//                    resetComposingState()
-//                    performSimpleDelete(ic)
-//                    return
-//                }
-//
-//                val lastCharIndex = composingText.length - 1
-//                if (lastCharIndex > 0 && Character.isSurrogatePair(composingText[lastCharIndex - 1], composingText[lastCharIndex])) {
-//                    composingText.delete(lastCharIndex - 1, lastCharIndex + 1)
-//                } else {
-//                    composingText.deleteAt(lastCharIndex)
-//                }
-//
-//                if (composingText.isNotEmpty()) {
-//                    ic.setComposingText(composingText.toString(), 1)
-//                } else {
-//                    ic.commitText("", 1)
-//                }
-//                updateSuggestions()
-//                onUpdateQuery(composingText.toString())
-//            } else {
-//                performSimpleDelete(ic)
-//            }
-//        }
-//    }
-//
-//    private fun performSimpleDelete(ic: InputConnection) {
-//        val before = ic.getTextBeforeCursor(2, 0)
-//        if (before != null && before.length >= 2 && Character.isSurrogatePair(before[before.length - 2], before[before.length - 1])) {
-//            // It's a stylish character or emoji (surrogate pair)
-//            // deleteSurroundingText is necessary here because standard KeyEvents
-//            // often only delete half of a surrogate pair.
-//            ic.deleteSurroundingText(2, 0)
-//        } else {
-//            // For normal characters, using KeyEvents is much more 'proper'
-//            // as it allows the host app to trigger its own delete logic (autocorrect, etc.)
-//            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
-//            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
-//        }
-//    }
-//
-//
-//
-//
-//    fun handleEnter() {
-//        commitWord()
-//        currentInputConnection?.let { ic ->
-//            // In most messaging apps like WhatsApp, KEYCODE_ENTER often works
-//            // if we send it twice or combined with an editor action.
-//
-//            // 1. Try default editor action
-//            ic.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND)
-//            ic.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_GO)
-//            ic.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
-//            ic.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_UNSPECIFIED)
-//
-//            // 2. Fallback to Enter keys
-//            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
-//            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
-//        }
-//    }
-//
-//    fun handleSuggestionSelection(suggestion: String) {
-//        currentInputConnection?.let { ic ->
-//            ic.commitText(suggestion, 1)
-//            ic.commitText(" ", 1)
-//            composingText.clear()
-//            onUpdateSuggestions(emptyList())
-//            onUpdateQuery("")
-//        }
-//    }
-//
-//    private fun updateSuggestions() {
-//        mainHandler.post {
-//            val suggestions = suggestionManager.getSuggestions(composingText.toString())
-//            onUpdateSuggestions(suggestions)
-//        }
-//    }
-//}
-
 package com.uj.desh.keyboard
 
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import java.util.Optional.empty
 
 /**
  * ULTRA-OPTIMIZED InputLogicHandler for smooth, fast typing (Gboard-like performance)
@@ -202,8 +20,11 @@ import java.util.Optional.empty
  * - Cached suggestion results
  * - Eliminated blocking operations
  * - Optimized text operations
- * - Fast delete handling
+ * - Fast delete handling with composing text verification
  * - Minimized UI updates
+ * - Proper EditorInfo-aware Enter handling
+ * - Safe surrogate pair deletion
+ * - Cursor-aware composing: handles mid-sentence typing correctly
  */
 class InputLogicHandler(
     context: Context,
@@ -213,6 +34,7 @@ class InputLogicHandler(
 ) {
     private val suggestionManager = SuggestionManager(context)
     private var currentInputConnection: InputConnection? = null
+    private var currentEditorInfo: EditorInfo? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val coroutineScope = CoroutineScope(Dispatchers.Default)
 
@@ -221,34 +43,55 @@ class InputLogicHandler(
 
     // Performance optimizations
     private var lastSuggestionUpdate = 0L
-    private val suggestionDebounceMs = 80L  // Only update suggestions every 80ms
+    private val suggestionDebounceMs = 80L
     private val cachedSuggestions = mutableMapOf<String, List<String>>()
     private val maxCacheSize = 50
 
     // Fast suggestion lookup (avoid recreating lists)
     private val emptySuggestionsList = emptyList<String>()
 
-    // KeyEvent reuse (avoid object creation)
-    private val deleteDownEvent = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)
-    private val deleteUpEvent = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL)
-
-    fun setInputConnection(ic: InputConnection?) {
+    fun setInputConnection(ic: InputConnection?, editorInfo: EditorInfo? = null) {
         currentInputConnection = ic
-        if (ic == null && composingText.isNotEmpty()) {
-            composingText.clear()
+        if (editorInfo != null) {
+            currentEditorInfo = editorInfo
         }
+        // Always reset composing state on new connection to prevent stale state
+        composingText.clear()
+        onUpdateSuggestions(emptySuggestionsList)
+        onUpdateQuery("")
     }
 
     fun resetComposingState() {
         if (composingText.isNotEmpty()) {
             composingText.clear()
-            onUpdateSuggestions(emptySuggestionsList)
-            onUpdateQuery("")
+        }
+        onUpdateSuggestions(emptySuggestionsList)
+        onUpdateQuery("")
+    }
+
+    /**
+     * Called from onUpdateSelection when cursor moves. 
+     * Ensures composing text stays in sync with actual cursor position.
+     */
+    fun onCursorMoved(newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
+        if (composingText.isEmpty()) return
+        
+        // If there's no active composing region in the editor, reset
+        if (candidatesStart == -1 && candidatesEnd == -1) {
+            resetComposingState()
+            return
+        }
+        
+        // If cursor is not at the end of composing region, user tapped elsewhere
+        if (newSelStart != candidatesEnd || newSelEnd != candidatesEnd) {
+            currentInputConnection?.finishComposingText()
+            resetComposingState()
         }
     }
 
     /**
      * ⚡ ULTRA-FAST: Instant text handling with zero latency
+     * Handles mid-sentence typing correctly by verifying cursor context.
      */
     fun handleText(text: String) {
         val ic = currentInputConnection ?: return
@@ -257,7 +100,7 @@ class InputLogicHandler(
         val isSingleChar = text.length == 1 ||
                 (text.length == 2 && Character.isSurrogatePair(text[0], text[1]))
 
-        if (isSingleChar && (text[0].isLetterOrDigit() || Character.isLetter(text[0].toInt()))) {
+        if (isSingleChar && (text[0].isLetterOrDigit() || Character.isLetter(text[0].code))) {
             // ⚡ Fast path: append to composing text
             composingText.append(text)
 
@@ -274,11 +117,13 @@ class InputLogicHandler(
                 composingText.clear()
             }
             ic.commitText(text, 1)
+            onUpdateSuggestions(emptySuggestionsList)
+            onUpdateQuery("")
         }
     }
 
     /**
-     * ⚡ DEBOUNCED: Suggestions update only every 100ms (like Gboard)
+     * ⚡ DEBOUNCED: Suggestions update only every 80ms (like Gboard)
      */
     private fun updateSuggestionsDebounced() {
         val now = System.currentTimeMillis()
@@ -292,6 +137,10 @@ class InputLogicHandler(
         // Launch on background thread (non-blocking)
         coroutineScope.launch(Dispatchers.Default) {
             val word = composingText.toString()
+            if (word.isEmpty()) {
+                mainHandler.post { onUpdateSuggestions(emptySuggestionsList) }
+                return@launch
+            }
 
             // Check cache first (⚡ instant)
             val cached = cachedSuggestions[word]
@@ -353,12 +202,23 @@ class InputLogicHandler(
     }
 
     /**
-     * ⚡ OPTIMIZED DELETE: Single operation, minimal overhead
+     * ⚡ OPTIMIZED DELETE: With composing text verification to prevent jumping/duplication bugs
      */
     fun handleDelete() {
         val ic = currentInputConnection ?: return
 
         if (composingText.isNotEmpty()) {
+            // Verify composing text matches what's in the editor to prevent jumping
+            val before = ic.getTextBeforeCursor(composingText.length, 0)
+            if (before == null || before.toString() != composingText.toString()) {
+                // Mismatch! Reset internal state and delete one character normally.
+                composingText.clear()
+                onUpdateSuggestions(emptySuggestionsList)
+                onUpdateQuery("")
+                performSimpleDelete(ic)
+                return
+            }
+
             // Fast path: delete from composing text
             val lastIdx = composingText.length - 1
 
@@ -385,14 +245,25 @@ class InputLogicHandler(
         }
     }
 
+    /**
+     * Safe delete: handles surrogate pairs (emojis, styled chars) properly
+     * Creates fresh KeyEvent objects each time to avoid recycled-event issues on some phones
+     */
     private fun performSimpleDelete(ic: InputConnection) {
-        // Fast delete: use KeyEvent (more reliable than deleteSurroundingText)
-        ic.sendKeyEvent(deleteDownEvent)
-        ic.sendKeyEvent(deleteUpEvent)
+        val before = ic.getTextBeforeCursor(2, 0)
+        if (before != null && before.length >= 2 &&
+            Character.isSurrogatePair(before[before.length - 2], before[before.length - 1])) {
+            // Surrogate pair: delete both chars
+            ic.deleteSurroundingText(2, 0)
+        } else {
+            // Normal char: use KeyEvents (fresh objects for phone compatibility)
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+        }
     }
 
     /**
-     * ⚡ OPTIMIZED ENTER: Single action, minimal overhead
+     * ⚡ SMART ENTER: Uses EditorInfo to perform the correct action per app context
      */
     fun handleEnter() {
         val ic = currentInputConnection ?: return
@@ -406,10 +277,49 @@ class InputLogicHandler(
                 ic.finishComposingText()
                 composingText.clear()
             }
+            onUpdateSuggestions(emptySuggestionsList)
+            onUpdateQuery("")
         }
 
-        // Try primary editor action first (fastest)
-        ic.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND)
+        // Use the EditorInfo to determine the correct action
+        val info = currentEditorInfo
+        if (info != null) {
+            val imeAction = info.imeOptions and EditorInfo.IME_MASK_ACTION
+            val isMultiLine = (info.inputType and EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+            
+            // If it's a multi-line field, prioritize inserting a new line
+            if (isMultiLine) {
+                ic.commitText("\n", 1)
+                return
+            }
+
+            // Otherwise, perform the requested action
+            when (imeAction) {
+                EditorInfo.IME_ACTION_SEND -> {
+                    ic.performEditorAction(EditorInfo.IME_ACTION_SEND)
+                    return
+                }
+                EditorInfo.IME_ACTION_GO -> {
+                    ic.performEditorAction(EditorInfo.IME_ACTION_GO)
+                    return
+                }
+                EditorInfo.IME_ACTION_SEARCH -> {
+                    ic.performEditorAction(EditorInfo.IME_ACTION_SEARCH)
+                    return
+                }
+                EditorInfo.IME_ACTION_DONE -> {
+                    ic.performEditorAction(EditorInfo.IME_ACTION_DONE)
+                    return
+                }
+                EditorInfo.IME_ACTION_NEXT -> {
+                    ic.performEditorAction(EditorInfo.IME_ACTION_NEXT)
+                    return
+                }
+            }
+        }
+
+        // Final Fallback: Insert newline as text commit (most reliable for "New Line" expectation)
+        ic.commitText("\n", 1)
     }
 
     fun handleSuggestionSelection(suggestion: String) {

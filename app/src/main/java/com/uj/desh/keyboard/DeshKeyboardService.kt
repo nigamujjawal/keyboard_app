@@ -392,21 +392,33 @@ class DeshKeyboardService : InputMethodService() {
         scope.launch(Dispatchers.IO) {
             try {
                 val ext = when {
-                    mimeType.contains("png") -> "png"
-                    mimeType.contains("webp") -> "webp"
+                    mimeType.contains("png") || uri.toString().endsWith(".png", true) -> "png"
+                    mimeType.contains("webp") || uri.toString().endsWith(".webp", true) -> "webp"
                     else -> "gif"
                 }
+                val finalMime = when(ext) {
+                    "png" -> "image/png"
+                    "webp" -> "image/webp"
+                    else -> "image/gif"
+                }
+                
                 val outDir = File(externalCacheDir, "shared_media").apply { mkdirs() }
-                val handoverFile = File(outDir, "content_${System.currentTimeMillis()}.$ext")
+                val handoverFile = File(outDir, "sticker_${System.currentTimeMillis()}.$ext")
 
                 val inputStream = try {
                     when (uri.scheme) {
                         "content", "android.resource" -> contentResolver.openInputStream(uri)
                         "file" -> File(uri.path ?: "").inputStream()
-                        else -> URL(uri.toString()).openStream()
+                        else -> {
+                            // Network URL
+                            val conn = URL(uri.toString()).openConnection()
+                            conn.connectTimeout = 5000
+                            conn.readTimeout = 5000
+                            conn.getInputStream()
+                        }
                     }
                 } catch (e: Exception) {
-                    Log.e(TAG, "Failed to open content stream: ${e.message}")
+                    Log.e(TAG, "Failed to open content stream for $uri: ${e.message}")
                     null
                 }
 
@@ -428,13 +440,7 @@ class DeshKeyboardService : InputMethodService() {
                 )
 
                 withContext(Dispatchers.Main) {
-                    getSharedPreferences("media_prefs", MODE_PRIVATE).edit()
-                        .putString("latest_media_uri", finalUri.toString())
-                        .putString("latest_media_mime", mimeType)
-                        .putBoolean("has_new_media", true)
-                        .apply()
-
-                    commitLocalGifWithRetry(finalUri, description, mimeType)
+                    commitLocalGifWithRetry(finalUri, description, finalMime)
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Content delivery error: ${e.message}")
@@ -464,7 +470,7 @@ class DeshKeyboardService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         lifecycleOwner?.javaClass?.getMethod("onResume")?.invoke(lifecycleOwner)
-        inputLogicHandler.setInputConnection(currentInputConnection)
+        inputLogicHandler.setInputConnection(currentInputConnection, info)
         promotedViewModel.currentPackageName = info?.packageName ?: ""
 
         // Check for media immediately on view start
@@ -485,12 +491,10 @@ class DeshKeyboardService : InputMethodService() {
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         
-        // If the selection has changed and it's not where we expect the composing text to be,
-        // we should reset our internal composing state to prevent jumping.
-        // candidatesStart/End at -1 means there's no active composing region in the editor.
-        if (candidatesStart == -1 && candidatesEnd == -1) {
-            inputLogicHandler.resetComposingState()
-        }
+        // Delegate cursor tracking to InputLogicHandler — it detects when user
+        // taps in the middle of text and properly finishes composing to prevent
+        // existing text from disappearing when typing resumes.
+        inputLogicHandler.onCursorMoved(newSelStart, newSelEnd, candidatesStart, candidatesEnd)
 
         window.window?.decorView?.let { decorView ->
             if (lifecycleOwner != null) {
@@ -515,7 +519,7 @@ class DeshKeyboardService : InputMethodService() {
     private fun commitLocalGifWithRetry(localUri: Uri, description: String, mimeType: String = "image/gif") {
         scope.launch {
             var attempts = 0
-            val maxAttempts = if (mimeType == "image/webp") 3 else 10
+            val maxAttempts = if (mimeType == "image/webp" || mimeType == "image/png") 3 else 10
             var success = false
 
             while (attempts < maxAttempts && !success) {
@@ -525,7 +529,7 @@ class DeshKeyboardService : InputMethodService() {
 
                 if (ic == null || editorInfo == null) {
                     Log.w(TAG, "Attempt $attempts/$maxAttempts: Waiting for app focus...")
-                    delay(if (mimeType == "image/webp") 200L else 800L)
+                    delay(if (mimeType == "image/webp" || mimeType == "image/png") 200L else 800L)
                     continue
                 }
 
@@ -554,8 +558,8 @@ class DeshKeyboardService : InputMethodService() {
                     // Build ClipDescription with multiple MIME types for maximum compatibility
                     val mimeTypesToTry = when (mimeType) {
                         "image/gif" -> arrayOf("image/gif", "image/*")
-                        "image/webp" -> arrayOf("image/webp", "image/*")
-                        "image/png" -> arrayOf("image/png", "image/*")
+                        "image/webp" -> arrayOf("image/webp", "image/png", "image/*")
+                        "image/png" -> arrayOf("image/png", "image/webp", "image/*")
                         else -> arrayOf(mimeType, "image/*")
                     }
 
@@ -581,13 +585,12 @@ class DeshKeyboardService : InputMethodService() {
                         }
                     } else {
                         Log.w(TAG, "❌ commitContent returned false on attempt $attempts")
-                        // Don't use Intent fallback - it doesn't work from keyboard context
-                        // Just retry with delay, the InputConnection might not be ready yet
-                        delay(500)
+                        // Use adaptive delay: start short, increase on retries
+                        delay(300 + (attempts * 200L).coerceAtMost(1500L))
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "❌ Attempt $attempts failed: ${e.message}")
-                    delay(400)
+                    delay(300 + (attempts * 200L).coerceAtMost(1500L))
                 }
             }
             

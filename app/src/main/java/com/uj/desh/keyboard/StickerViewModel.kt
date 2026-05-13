@@ -12,101 +12,137 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
+data class StickerItem(val id: String, val url: String, val keyword: String)
+
 /**
  * ViewModel for Sticker functionality using Stipop REST API.
  */
 class StickerViewModel : ViewModel() {
-    // Tenor API Key - Using a demo key
-    private val API_KEY = "LIVDSRZULELA"
+    // Stipop API Key - fe2d1998ad2a3819e0b6283721112876
+    private val STIPOP_API_KEY = "fe2d1998ad2a3819e0b6283721112876"
+    // Giphy API Key (Optional fallback or for animated stickers)
+    private val GIPHY_API_KEY = "YOUR_GIPHY_API_KEY"
 
-    var stickerUrls = mutableStateListOf<Pair<String, String>>()
+    var stickerUrls = mutableStateListOf<StickerItem>()
         private set
 
     var isLoading by mutableStateOf(false)
         private set
 
     var searchQuery by mutableStateOf("")
+    private var currentPage = 1
+    private var isLastPage = false
 
     init {
         fetchTrendingStickers()
     }
 
     fun searchStickers(query: String) {
+        if (searchQuery == query && stickerUrls.isNotEmpty()) return
         searchQuery = query
+        currentPage = 1
+        isLastPage = false
+        stickerUrls.clear()
+        
         if (query.isEmpty()) {
             fetchTrendingStickers()
         } else {
-            val endpoint = "search?q=${URLEncoder.encode(query, "UTF-8")}&key=$API_KEY&limit=30&search_filter=sticker&media_filter=minimal"
-            fetchTenorData(endpoint)
+            // Search Stickers using Stipop
+            fetchStipopData("search?q=${URLEncoder.encode(query, "UTF-8")}&userId=desh_user_default&limit=50&lang=en&country=US&pageNumber=$currentPage")
         }
     }
 
     fun fetchTrendingStickers() {
         searchQuery = ""
-        // Use an empty search with search_filter as a more reliable "trending" for stickers
-        val endpoint = "search?q=&key=$API_KEY&limit=30&search_filter=sticker&media_filter=minimal"
-        fetchTenorData(endpoint)
+        currentPage = 1
+        isLastPage = false
+        stickerUrls.clear()
+        // Fetch Trending Sticker Packs
+        fetchStipopData("package?userId=desh_user_default&limit=20&lang=en&country=US&pageNumber=$currentPage")
     }
 
-    private fun fetchTenorData(endpoint: String) {
+    fun loadMore() {
+        if (isLoading || isLastPage) return
+        currentPage++
+        val endpoint = if (searchQuery.isEmpty()) {
+            "package?userId=desh_user_default&limit=20&lang=en&country=US&pageNumber=$currentPage"
+        } else {
+            "search?q=${URLEncoder.encode(searchQuery, "UTF-8")}&userId=desh_user_default&limit=50&lang=en&country=US&pageNumber=$currentPage"
+        }
+        fetchStipopData(endpoint, append = true)
+    }
+
+    /**
+     * Call this when a user actually sends a sticker to track analytics.
+     */
+    fun registerStickerSend(stickerId: String) {
+        if (stickerId.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val url = URL("https://messenger.stipop.io/v1/analytics/send/$stickerId?userId=desh_user_default")
+                val connection = url.openConnection() as HttpURLConnection
+                connection.requestMethod = "POST"
+                connection.setRequestProperty("apikey", STIPOP_API_KEY)
+                connection.responseCode
+            } catch (e: Exception) {
+                Log.e("StickerViewModel", "Error registering sticker send", e)
+            }
+        }
+    }
+
+    private fun fetchStipopData(endpoint: String, append: Boolean = false) {
         viewModelScope.launch {
             isLoading = true
             try {
                 val response = withContext(Dispatchers.IO) {
-                    val url = URL("https://api.tenor.com/v1/$endpoint")
-                    Log.d("StickerViewModel", "Fetching from Tenor: $url")
-                    
+                    val url = URL("https://messenger.stipop.io/v1/$endpoint")
                     val connection = url.openConnection() as HttpURLConnection
                     connection.requestMethod = "GET"
-                    connection.connectTimeout = 5000
-                    connection.readTimeout = 5000
-                    
-                    val responseCode = connection.responseCode
-                    if (responseCode == HttpURLConnection.HTTP_OK) {
+                    connection.setRequestProperty("apikey", STIPOP_API_KEY)
+                    if (connection.responseCode == HttpURLConnection.HTTP_OK) {
                         connection.inputStream.bufferedReader().readText()
-                    } else {
-                        val errorText = try { connection.errorStream?.bufferedReader()?.readText() } catch(e:Exception){ null }
-                        Log.e("StickerViewModel", "Tenor API Error: $responseCode. Error body: $errorText")
-                        null
-                    }
+                    } else null
                 }
 
                 if (response != null) {
                     val json = JSONObject(response)
-                    val results = json.optJSONArray("results")
-                    if (results != null && results.length() > 0) {
-                        val newStickers = mutableListOf<Pair<String, String>>()
-                        for (i in 0 until results.length()) {
-                            val obj = results.getJSONObject(i)
-                            val media = obj.optJSONArray("media")
-                            if (media != null && media.length() > 0) {
-                                val formatObj = media.getJSONObject(0)
-                                // For stickers, 'tinygif' or 'tinymedium' usually has the transparent version
-                                val url = if (formatObj.has("tinygif")) {
-                                    formatObj.getJSONObject("tinygif").getString("url")
-                                } else if (formatObj.has("gif")) {
-                                    formatObj.getJSONObject("gif").getString("url")
-                                } else ""
-                                
-                                val desc = obj.optString("content_description", "Sticker")
-                                if (url.isNotEmpty()) {
-                                    newStickers.add(url to desc)
+                    val body = if (json.has("body")) json.getJSONObject("body") else json
+                    val newStickers = mutableListOf<StickerItem>()
+                    
+                    val keys = body.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val array = body.optJSONArray(key) ?: continue
+                        
+                        for (i in 0 until array.length()) {
+                            val item = array.optJSONObject(i) ?: continue
+                            val nestedStickers = item.optJSONArray("stickers")
+                            if (nestedStickers != null) {
+                                for (j in 0 until nestedStickers.length()) {
+                                    val s = nestedStickers.optJSONObject(j) ?: continue
+                                    val id = s.optString("stickerId", "")
+                                    val url = s.optString("stickerImg", "")
+                                    if (url.isNotEmpty()) newStickers.add(StickerItem(id, url, s.optString("keyword", "Sticker")))
                                 }
                             }
+                            val id = item.optString("stickerId", item.optString("packageId", ""))
+                            val url = item.optString("stickerImg", item.optString("packageImg", ""))
+                            if (url.isNotEmpty()) newStickers.add(StickerItem(id, url, "Sticker"))
                         }
-                        stickerUrls.clear()
-                        stickerUrls.addAll(newStickers)
-                        Log.d("StickerViewModel", "Successfully loaded ${newStickers.size} Tenor stickers")
+                    }
+                    
+                    if (newStickers.isNotEmpty()) {
+                        if (!append) stickerUrls.clear()
+                        stickerUrls.addAll(newStickers.distinctBy { it.url })
                     } else {
-                        Log.w("StickerViewModel", "No results in Tenor response")
+                        isLastPage = true
                     }
                 }
             } catch (e: Exception) {
-                Log.e("StickerViewModel", "Exception fetching stickers from Tenor: ${e.message}", e)
+                Log.e("StickerViewModel", "Fetch error", e)
             } finally {
                 isLoading = false
             }
         }
     }
 }
-

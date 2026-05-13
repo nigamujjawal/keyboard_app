@@ -39,10 +39,10 @@ android {
 
 dependencies {
     implementation("com.google.mlkit:digital-ink-recognition:18.1.0")
-    implementation("com.google.mlkit:translate:17.0.1")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.fragment)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)

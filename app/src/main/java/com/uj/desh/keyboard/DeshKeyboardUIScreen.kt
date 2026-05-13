@@ -9,12 +9,16 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -70,13 +74,30 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import coil.ImageLoader
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
-import com.google.mlkit.nl.translate.TranslateLanguage
+//import com.google.mlkit.nl.translate.Translation
 // ── Gboard Style Design Tokens ──────────────────────────────────────────────
+fun Modifier.lowLatencyClickable(
+    onClick: () -> Unit,
+    onPress: (() -> Unit)? = null
+): Modifier = this.pointerInput(Unit) {
+    detectTapGestures(
+        onPress = {
+            onPress?.invoke()
+            try {
+                awaitRelease()
+            } finally {
+            }
+        },
+        onTap = { onClick() }
+    )
+}
+
 private val GboardLightKey     = Color(0xFFFFFFFF)
 private val GboardLightFuncKey = Color(0xFFDADCE0)
 private val GboardDarkKey      = Color(0xFF3C4043)
@@ -123,6 +144,7 @@ fun DeshKeyboardUIScreen(
     var selectedTheme by remember { mutableStateOf(settings.selectedTheme) }
     var themeUri by remember { mutableStateOf(settings.backgroundImageUri) }
     var isShiftActive by remember { mutableStateOf(false) }
+    var lastTypedKey by remember { mutableStateOf("") }
     var isCapsLock    by remember { mutableStateOf(false) }
     var lastShiftClickTime by remember { mutableLongStateOf(0L) }
     var isSymbols     by remember { mutableStateOf(false) }
@@ -251,6 +273,8 @@ fun DeshKeyboardUIScreen(
                     } else {
                         onKeyPress(text)
                     }
+                    // Track last typed key for auto-capitalize after sentence-ending punctuation
+                    lastTypedKey = text
                 }
             }
             val stickerAwareDelete = {
@@ -266,6 +290,11 @@ fun DeshKeyboardUIScreen(
                 } else {
                     onSpace()
                 }
+                // Auto-capitalize only after sentence-ending punctuation (. ! ?) + space
+                if (!isCapsLock && (lastTypedKey == "." || lastTypedKey == "!" || lastTypedKey == "?")) {
+                    isShiftActive = true
+                }
+                lastTypedKey = " "
             }
             val stickerAwareEnter = {
                 if (isTextStickerActive && textStickerViewModel.inputText.isNotEmpty()) {
@@ -330,6 +359,15 @@ fun DeshKeyboardUIScreen(
             ) {
                 FontSelectionStrip(fontViewModel, textColor)
             }
+            
+            // Sticker Design selection strip
+            AnimatedVisibility(
+                visible = isTextStickerActive && !isGridMenu,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                StickerDesignStrip(textStickerViewModel, textColor)
+            }
 
 
             // Hide Emoji Row when an active sub-feature is being used to save space
@@ -352,19 +390,19 @@ fun DeshKeyboardUIScreen(
                         val pos = change.position
                         addGlidePoint(pos)
                         
-                        // Track total movement to filter out "jitter taps"
+                        // Track total movement to filter out jitter taps
                         glideTotalDist += dragAmount.getDistance()
                         
-                        // Optimization: Only check the key if we moved far enough (threshold: 20dp)
-                        if (glideTotalDist > 60f) { 
+                        // Register key hits with lower threshold for responsiveness
+                        if (glideTotalDist > 40f) { 
                             keyPos.forEach { (txt, rect) ->
                                 if (rect.contains(pos)) {
                                     val distToCenter = ((pos.x - rect.center.x) * (pos.x - rect.center.x) + 
                                                        (pos.y - rect.center.y) * (pos.y - rect.center.y))
-                                    if (distToCenter < 1200f) { 
+                                    // Larger hit area for smoother glide registration
+                                    if (distToCenter < 2000f) { 
                                         if (swipedChars.isEmpty() || swipedChars.last() != txt) {
                                             swipedChars.add(txt)
-                                            triggerFeedback()
                                         }
                                     }
                                 }
@@ -372,19 +410,24 @@ fun DeshKeyboardUIScreen(
                         }
                     }, 
                     onDragEnd = {
-                        // Only commit glide if it was a significant move (multiple chars or long path)
-                        if (swipedChars.size > 1 && glideTotalDist > 100f) {
+                        // Commit glide if it was a significant swipe (2+ chars captured)
+                        if (swipedChars.size > 1 && glideTotalDist > 80f) {
                             val rawSwipe = swipedChars.joinToString("")
                             val matches = suggestionManager.getGlideSuggestions(rawSwipe)
                             val bestMatch = matches.firstOrNull() ?: rawSwipe
                             onKeyPress(bestMatch)
+                            // Auto-space after glide word (like Gboard)
+                            onSpace()
+                            lastTypedKey = ""
                             lastGlideCommitTime = System.currentTimeMillis()
                         }
                         glidePath.clear()
+                        swipedChars.clear()
                         glideTotalDist = 0f
                     }, 
                     onDragCancel = { 
                         glidePath.clear()
+                        swipedChars.clear()
                         glideTotalDist = 0f
                     }
                 )
@@ -408,11 +451,10 @@ fun DeshKeyboardUIScreen(
                             else -> currentLayout
                         },
                         transitionSpec = {
-                            if (targetState == "Grid" || initialState == "Grid") {
-                                (fadeIn(tween(20)) + scaleIn(initialScale = 0.95f)).togetherWith(fadeOut(tween(20)))
-                            } else {
-                                (fadeIn(tween(20)) + slideInVertically(initialOffsetY = { it / 10 }, animationSpec = tween(20, easing = LinearOutSlowInEasing))).togetherWith(fadeOut(tween(20)))
-                            }
+                            // Ultra-smooth: crossfade only, no slide to prevent layout jank
+                            fadeIn(tween(80, easing = LinearOutSlowInEasing)).togetherWith(
+                                fadeOut(tween(60))
+                            ).using(SizeTransform(clip = false))
                         },
                         label = "keyboard_context"
                     ) { state ->
@@ -448,9 +490,15 @@ fun DeshKeyboardUIScreen(
                             )
                             "Stickers" -> StickerKeyboard(
                                 textColor = textColor,
-                                onStickerClick = { uri, desc -> onCommitContent(uri, desc, "image/gif") },
+                                onStickerClick = { uri, desc, id ->
+                                    // Prevent double-send: switch back to Main FIRST, then commit
+                                    activeFeature = "Main"
+                                    onCommitContent(uri, desc, "image/webp")
+                                },
                                 onBack = { activeFeature = "Main" },
-                                viewModel = stickerViewModel
+                                viewModel = stickerViewModel,
+                                keyColor = themeKeyColor,
+                                funcKeyColor = themeFuncKeyColor
                             )
                             "TextStickers" -> {
                                 when (currentLayout) {
@@ -458,7 +506,7 @@ fun DeshKeyboardUIScreen(
                                     else -> EnglishKeyboard(
                                         onKeyPress = { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
                                         isShiftActive = isShiftActive,
-                                        onShiftChange = { isShiftActive = it },
+                                        onShiftChange = { active, _ -> isShiftActive = active },
                                         onDelete = stickerAwareDelete,
                                         onSpace = stickerAwareSpace,
                                         onEnter = stickerAwareEnter,
@@ -536,7 +584,11 @@ fun DeshKeyboardUIScreen(
                             )
                             "GIFs" -> GifKeyboard(
                                 textColor = textColor,
-                                onItemClick = { uri, desc -> onCommitContent(uri, desc, "image/gif") },
+                                onItemClick = { uri, desc ->
+                                    // Prevent double-send: switch back to Main FIRST, then commit
+                                    activeFeature = "Main"
+                                    onCommitContent(uri, desc, "image/gif")
+                                },
                                 onBack = { activeFeature = "Main" },
                                 imageLoader = gifImageLoader,
                                 onCreateGif = onCreateGifClick
@@ -591,16 +643,20 @@ fun DeshKeyboardUIScreen(
                                         onKeyPress = { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
                                         isShiftActive = isShiftActive || isCapsLock,
                                         isCapsLock = isCapsLock,
-                                        onShiftChange = { 
+                                        onShiftChange = { active, isExplicit ->
                                             val now = System.currentTimeMillis()
-                                            if (now - lastShiftClickTime < 300) {
+                                            if (isExplicit && now - lastShiftClickTime < 300) {
                                                 isCapsLock = !isCapsLock
                                                 isShiftActive = isCapsLock
                                             } else {
-                                                isShiftActive = it
-                                                if (!it) isCapsLock = false
+                                                if (isCapsLock && isExplicit) {
+                                                    isCapsLock = false
+                                                    isShiftActive = false
+                                                } else if (!isCapsLock) {
+                                                    isShiftActive = active
+                                                }
                                             }
-                                            lastShiftClickTime = now
+                                            if (isExplicit) lastShiftClickTime = now
                                         },
                                         onDelete = stickerAwareDelete,
                                         onSpace = stickerAwareSpace,
@@ -626,16 +682,20 @@ fun DeshKeyboardUIScreen(
                                         onKeyPress = { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
                                         isShiftActive = isShiftActive || isCapsLock,
                                         isCapsLock = isCapsLock,
-                                        onShiftChange = { 
+                                        onShiftChange = { active, isExplicit ->
                                             val now = System.currentTimeMillis()
-                                            if (now - lastShiftClickTime < 300) {
+                                            if (isExplicit && now - lastShiftClickTime < 300) {
                                                 isCapsLock = !isCapsLock
                                                 isShiftActive = isCapsLock
                                             } else {
-                                                isShiftActive = it
-                                                if (!it) isCapsLock = false
+                                                if (isCapsLock && isExplicit) {
+                                                    isCapsLock = false
+                                                    isShiftActive = false
+                                                } else if (!isCapsLock) {
+                                                    isShiftActive = active
+                                                }
                                             }
-                                            lastShiftClickTime = now
+                                            if (isExplicit) lastShiftClickTime = now
                                         },
                                         onDelete = stickerAwareDelete,
                                         onSpace = stickerAwareSpace,
@@ -662,10 +722,31 @@ fun DeshKeyboardUIScreen(
                         }
                     }
                 }
-                if (glidePath.size > 1) Canvas(modifier = Modifier.matchParentSize()) {
-                    val p = Path().apply { moveTo(glidePath[0].x, glidePath[0].y); glidePath.forEach { lineTo(it.x, it.y) } }
-                    drawPath(p, GboardTeal.copy(0.4f), style = Stroke(10.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    drawPath(p, GboardTeal, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                if (glidePath.size > 1) {
+                    val glidePathObject = remember { Path() }
+                    Canvas(modifier = Modifier.matchParentSize().drawWithCache {
+                        onDrawBehind {
+                            if (glidePath.size > 1) {
+                                glidePathObject.reset()
+                                glidePathObject.moveTo(glidePath[0].x, glidePath[0].y)
+                                for (i in 1 until glidePath.size) {
+                                    glidePathObject.lineTo(glidePath[i].x, glidePath[i].y)
+                                }
+                                drawPath(
+                                    path = glidePathObject,
+                                    color = GboardTeal.copy(alpha = 0.4f),
+                                    style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                                drawPath(
+                                    path = glidePathObject,
+                                    color = GboardTeal,
+                                    style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                            }
+                        }
+                    }) {
+                        // Logic moved to drawWithCache for better performance
+                    }
                 }
             }
             // This spacer correctly handles the navigation bar gap without double-padding the features
@@ -729,7 +810,7 @@ fun GboardDynamicHeader(
                             Icon(
                                 Icons.Default.Close, null,
                                 tint = textColor.copy(0.6f),
-                                modifier = Modifier.size(24.dp).clickable { onTextStickerToggle(false) }
+                                modifier = Modifier.size(24.dp).lowLatencyClickable({ onTextStickerToggle(false) })
                             )
                             Spacer(modifier = Modifier.width(8.dp))
 
@@ -742,7 +823,10 @@ fun GboardDynamicHeader(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(Color.White)
                                     .border(1.dp, Color(0xFFE0E0E0), RoundedCornerShape(8.dp))
-                                    .clickable {
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
                                         val vm = textStickerViewModel
                                         if (vm != null && vm.inputText.isNotEmpty()) {
                                             vm.createTextSticker(uiContext) { uri ->
@@ -752,17 +836,29 @@ fun GboardDynamicHeader(
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                val previewText = textStickerViewModel?.inputText ?: ""
-                                Text(
-                                    text = previewText.ifEmpty { "Type something" },
-                                    color = if (previewText.isEmpty()) Color.LightGray else Color(0xFF2D2D2D),
-                                    fontSize = 18.sp,
-                                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Cursive,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 8.dp)
-                                )
+                                val vm = textStickerViewModel
+                                val previewText = vm?.inputText ?: ""
+                                val design = vm?.selectedDesign
+                                
+                                if (design != null) {
+                                    Text(
+                                        text = previewText.ifEmpty { "Type something" },
+                                        color = if (previewText.isEmpty()) Color.LightGray else Color(design.textColor),
+                                        fontSize = 18.sp,
+                                        style = TextStyle(
+                                            shadow = Shadow(
+                                                color = Color(design.shadowColor),
+                                                offset = Offset(1f, 1f),
+                                                blurRadius = design.shadowRadius
+                                            )
+                                        ),
+                                        // Since we can't easily convert Typeface to FontFamily in Compose without a factory,
+                                        // we'll approximate labels for now or just rely on color/shadow preview.
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                    )
+                                }
                             }
 
                             Spacer(modifier = Modifier.width(8.dp))
@@ -771,43 +867,43 @@ fun GboardDynamicHeader(
                             Icon(
                                 Icons.AutoMirrored.Filled.Send, "Send Sticker",
                                 tint = GboardTeal,
-                                modifier = Modifier.size(24.dp).clickable {
+                                modifier = Modifier.size(24.dp).lowLatencyClickable({
                                     val vm = textStickerViewModel
                                     if (vm != null && vm.inputText.isNotEmpty()) {
                                         vm.createTextSticker(uiContext) { uri ->
                                             onStickerClick(uri)
                                         }
                                     }
-                                }
+                                })
                             )
                         }
                     }
                     "Grid" -> {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onGridToggle() })
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).lowLatencyClickable({ onGridToggle() }))
                         Spacer(modifier = Modifier.width(16.dp))
                         Row(
                             modifier = Modifier.weight(1f),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(Icons.Default.AddReaction, "Stickers", tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onStickers() })
+                            Icon(Icons.Default.AddReaction, "Stickers", tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).lowLatencyClickable({ onStickers() }))
                             
                             // Text Sticker Toggle Icon
                             Icon(
                                 Icons.Default.ChatBubbleOutline, 
                                 "Text Stickers", 
                                 tint = if (isTextStickerActive) GboardTeal else textColor.copy(0.6f), 
-                                modifier = Modifier.size(20.dp).clickable { 
+                                modifier = Modifier.size(20.dp).lowLatencyClickable({ 
                                     onTextStickerToggle(!isTextStickerActive)
                                     onGridToggle() // Close grid to reveal sticker strip
-                                }
+                                })
                             )
 
-                            Icon(Icons.AutoMirrored.Filled.Assignment, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onClipboard() })
+                            Icon(Icons.AutoMirrored.Filled.Assignment, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).lowLatencyClickable({ onClipboard() }))
                             
                             Box(
                                 modifier = Modifier
                                     .size(20.dp)
-                                    .clickable { fontViewModel.toggleFontStrip() },
+                                    .lowLatencyClickable({ fontViewModel.toggleFontStrip() }),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -824,8 +920,8 @@ fun GboardDynamicHeader(
                                 )
                             }
                             
-                            Icon(Icons.Default.Translate, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onTranslate() })
-                            Icon(Icons.Default.Settings, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onSettings() })
+                            Icon(Icons.Default.Translate, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).lowLatencyClickable({ onTranslate() }))
+                            Icon(Icons.Default.Settings, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).lowLatencyClickable({ onSettings() }))
                         }
                         Spacer(modifier = Modifier.width(16.dp))
                         Icon(
@@ -835,11 +931,11 @@ fun GboardDynamicHeader(
                             modifier = Modifier
                                 .size(22.dp)
                                 .scale(if (isVoiceActive) micScale else 1f)
-                                .clickable { onMic() }
+                                .lowLatencyClickable({ onMic() })
                         )
                     }
                     "Suggestions" -> {
-                        Icon(Icons.Default.GridView, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onGridToggle() })
+                        Icon(Icons.Default.GridView, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).lowLatencyClickable({ onGridToggle() }))
                         Row(
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -852,7 +948,7 @@ fun GboardDynamicHeader(
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier
-                                        .clickable { onClick(suggestion) }
+                                        .lowLatencyClickable({ onClick(suggestion) })
                                         .padding(horizontal = 8.dp),
                                     maxLines = 1
                                 )
@@ -865,7 +961,7 @@ fun GboardDynamicHeader(
                             modifier = Modifier
                                 .size(22.dp)
                                 .scale(if (isVoiceActive) micScale else 1f)
-                                .clickable { onMic() }
+                                .lowLatencyClickable({ onMic() })
                         )
                     }
                     else -> {
@@ -874,14 +970,14 @@ fun GboardDynamicHeader(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.GridView, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onGridToggle() })
-                            Icon(Icons.Default.AddReaction, "Stickers", tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onStickers() })
-                            Icon(Icons.AutoMirrored.Filled.Assignment, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onClipboard() })
+                            Icon(Icons.Default.GridView, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).lowLatencyClickable({ onGridToggle() }))
+                            Icon(Icons.Default.AddReaction, "Stickers", tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).lowLatencyClickable({ onStickers() }))
+                            Icon(Icons.AutoMirrored.Filled.Assignment, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).lowLatencyClickable({ onClipboard() }))
                             // Font Icon ("A") replacing Magic icon in default header
                             Box(
                                 modifier = Modifier
                                     .size(20.dp)
-                                    .clickable { fontViewModel.toggleFontStrip() },
+                                    .lowLatencyClickable({ fontViewModel.toggleFontStrip() }),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -898,8 +994,8 @@ fun GboardDynamicHeader(
                                 )
 
                             }
-                            Icon(Icons.Default.Translate, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onTranslate() })
-                            Icon(Icons.Default.Settings, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).clickable { onSettings() })
+                            Icon(Icons.Default.Translate, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).lowLatencyClickable({ onTranslate() }))
+                            Icon(Icons.Default.Settings, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp).lowLatencyClickable({ onSettings() }))
                             Icon(
                                 imageVector = Icons.Default.Mic,
                                 contentDescription = "Voice",
@@ -907,7 +1003,7 @@ fun GboardDynamicHeader(
                                 modifier = Modifier
                                     .size(22.dp)
                                     .scale(if (isVoiceActive) micScale else 1f)
-                                    .clickable { onMic() }
+                                    .lowLatencyClickable({ onMic() })
                             )
                         }
                     }
@@ -928,7 +1024,7 @@ fun QuickEmojiRow(textColor: Color, onKeyPress: (String) -> Unit, onMoreEmoji: (
             Text(
                 emoji,
                 fontSize = 20.sp,
-                modifier = Modifier.clickable { onKeyPress(emoji) }.padding(4.dp)
+                modifier = Modifier.lowLatencyClickable({ onKeyPress(emoji) }).padding(4.dp)
             )
         }
         Icon(
@@ -940,16 +1036,16 @@ fun QuickEmojiRow(textColor: Color, onKeyPress: (String) -> Unit, onMoreEmoji: (
     }
 }
 @Composable
-fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShiftChange: (Boolean) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, onLanguageSwitch: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, onPos: ((String, LayoutCoordinates) -> Unit)? = null, isGlideActive: Boolean = false, onEmoji: () -> Unit = {}, isCapsLock: Boolean = false, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }) {
+fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShiftChange: (Boolean, Boolean) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, onLanguageSwitch: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, onPos: ((String, LayoutCoordinates) -> Unit)? = null, isGlideActive: Boolean = false, onEmoji: () -> Unit = {}, isCapsLock: Boolean = false, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }) {
     val r1 = listOf("q","w","e","r","t","y","u","i","o","p"); val h1 = listOf("1","2","3","4","5","6","7","8","9","0"); val r2 = listOf("a","s","d","f","g","h","j","k","l"); val r3 = listOf("z","x","c","v","b","n","m")
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { r1.forEachIndexed { i, k -> 
             val label = if(isShiftActive) k.uppercase() else k
-            GboardKey(fontViewModel.applyFont(label), h1[i], Modifier.weight(1f), { onKeyPress(label); if(isShiftActive && !isCapsLock) onShiftChange(false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
+            GboardKey(fontViewModel.applyFont(label), h1[i], Modifier.weight(1f), { onKeyPress(label); if(isShiftActive && !isCapsLock) onShiftChange(false, false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
         } }
         Row(modifier = Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) { r2.forEach { k -> 
             val label = if(isShiftActive) k.uppercase() else k
-            GboardKey(fontViewModel.applyFont(label), "", Modifier.weight(1f), { onKeyPress(label); if(isShiftActive && !isCapsLock) onShiftChange(false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
+            GboardKey(fontViewModel.applyFont(label), "", Modifier.weight(1f), { onKeyPress(label); if(isShiftActive && !isCapsLock) onShiftChange(false, false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
         } }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             // Updated Shift Key with Triple-State Support (Gboard Style)
@@ -958,25 +1054,25 @@ fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShif
             
             GboardFuncKey(
                 modifier = Modifier.weight(1.3f), 
-                onClick = { onFeedback(); onShiftChange(!isShiftActive) }, 
+                onClick = { onFeedback(); onShiftChange(!isShiftActive, true) }, 
                 bgColor = shiftColor, 
                 showBorders = showBorders
             ) { 
                 Icon(
                     imageVector = when {
-                        isCapsLock -> Icons.Default.VerticalAlignTop
+                        isCapsLock -> Icons.Default.KeyboardCapslock
                         isShiftActive -> Icons.Default.ArrowUpward
                         else -> Icons.Default.ArrowUpward
                     }, 
                     contentDescription = "Shift", 
-                    tint = shiftIconColor, 
+                    tint = if (isShiftActive || isCapsLock) Color.White else textColor.copy(alpha = 0.7f), 
                     modifier = Modifier.size(22.dp)
                 ) 
             }
             
             r3.forEach { k -> 
                 val label = if(isShiftActive) k.uppercase() else k
-                GboardKey(fontViewModel.applyFont(label), "", Modifier.weight(1f), { onKeyPress(label); if(isShiftActive && !isCapsLock) onShiftChange(false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
+                GboardKey(fontViewModel.applyFont(label), "", Modifier.weight(1f), { onKeyPress(label); if(isShiftActive && !isCapsLock) onShiftChange(false, false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
             }
             GboardFuncKey(Modifier.weight(1.3f), { onFeedback(); onDelete() }, funcKeyColor, true, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor, modifier = Modifier.size(20.dp)) }
         }
@@ -987,7 +1083,7 @@ fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShif
             GboardKey("\u0905", "", Modifier.weight(1.2f), onLanguageSwitch, funcKeyColor, textColor, onFeedback, null, isGlideActive, showBorders = showBorders)
             GboardKey("", fontViewModel.applyFont("space"), Modifier.weight(4f), { onSpace() }, keyColor, textColor, onFeedback, null, isGlideActive, showBorders = showBorders)
             GboardKey(fontViewModel.applyFont("."), "", Modifier.weight(1f), { onKeyPress(".") }, funcKeyColor, textColor, onFeedback, null, isGlideActive, showBorders = showBorders)
-            GboardFuncKey(Modifier.weight(1.6f), { onFeedback(); onEnter() }, GboardTeal, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+            GboardFuncKey(Modifier.weight(1.6f), { onFeedback(); onEnter() }, GboardTeal, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.KeyboardReturn, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
 
         }
     }
@@ -996,7 +1092,7 @@ fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShif
 fun HindiKeyboard(
     onKeyPress: (String) -> Unit,
     isShiftActive: Boolean,
-    onShiftChange: (Boolean) -> Unit,
+    onShiftChange: (Boolean, Boolean) -> Unit,
     onDelete: () -> Unit,
     onSpace: () -> Unit,
     onEnter: () -> Unit,
@@ -1045,7 +1141,7 @@ fun AksharKeyboard(onKeyPress: (String) -> Unit, onDelete: () -> Unit, onSpace: 
             GboardKey("\u0905", "", Modifier.weight(1.1f), onLanguageSwitch, funcKeyColor, textColor, onFeedback, null, false, showBorders = showBorders)
             GboardKey("", fontViewModel.applyFont("space"), Modifier.weight(3.5f), { onSpace() }, keyColor, textColor, onFeedback, showBorders = showBorders)
             GboardFuncKey(Modifier.weight(1.2f), { onFeedback(); onDelete() }, funcKeyColor, true, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor, modifier = Modifier.size(18.dp)) }
-            GboardFuncKey(Modifier.weight(1.4f), { onFeedback(); onEnter() }, GboardTeal, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.KeyboardReturn, null, tint = Color.White) }
+            GboardFuncKey(Modifier.weight(1.4f), { onFeedback(); onEnter() }, GboardTeal, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.KeyboardReturn, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
         }
     }
 }
@@ -1192,27 +1288,59 @@ fun GboardKey(
     showBorders: Boolean = true
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
+    var isPressed by remember { mutableStateOf(false) }
 
-    // Trigger vibration and sound on press down, not on release
-    LaunchedEffect(isPressed) {
-        if (isPressed) {
-            onFeedback()
-        }
-    }
-    val animatedColor by animateColorAsState(if (isPressed) bgColor.copy(alpha = 0.8f) else bgColor, tween(40))
-    val scale by animateFloatAsState(if (isPressed) 0.96f else 1f, tween(40))
-    val shadowElev = if (isPressed || !showBorders) 0.dp else 0.2.dp
+    // ⚡ FIX: Use rememberUpdatedState so that pointerInput always calls the LATEST
+    // onClick/onFeedback lambdas, even though pointerInput(Unit) only creates the
+    // gesture detector once. Without this, the captured lambda is stale and sends
+    // the wrong (old) key label after shift state changes — the root cause of the
+    // "random capitalization" bug.
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnFeedback by rememberUpdatedState(onFeedback)
 
+    // Minimal, fast animation - deferred to draw phase
+    val animatedAlpha by animateFloatAsState(
+        targetValue = if (isPressed) 0.7f else 1f,
+        animationSpec = tween(durationMillis = 40),
+        label = "key_alpha"
+    )
+    
     Box(
         modifier = modifier
             .height(44.dp)
-            .scale(scale)
-            .onGloballyPositioned { if(onPos!=null && text.isNotEmpty()) onPos(if(text.length==1) text.lowercase() else text, it) }
-            .shadow(elevation = shadowElev, shape = RoundedCornerShape(4.dp))
-            .background(animatedColor, RoundedCornerShape(4.dp))
-            .border(if(showBorders) 0.5.dp else 0.dp, Color.Black.copy(alpha = if(showBorders) 0.1f else 0f), RoundedCornerShape(4.dp))
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+            .onGloballyPositioned { coords ->
+                if (onPos != null && text.isNotEmpty()) {
+                    onPos(if (text.length == 1) text.lowercase() else text, coords)
+                }
+            }
+            .clip(RoundedCornerShape(4.dp))
+            .graphicsLayer { 
+                alpha = animatedAlpha 
+            }
+            .drawBehind {
+                drawRect(bgColor)
+                if (showBorders) {
+                    drawRect(
+                        color = Color.Black.copy(alpha = 0.08f),
+                        style = Stroke(width = 0.5.dp.toPx())
+                    )
+                }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        isPressed = true
+                        currentOnFeedback() // Instant feedback on press down
+                        try {
+                            awaitRelease()
+                        } finally {
+                            isPressed = false
+                        }
+                    },
+                    onTap = { currentOnClick() }
+                )
+            }
+            .indication(interactionSource, null),
         contentAlignment = Alignment.Center
     ) {
         // Hint text (like numbers on top row)
@@ -1228,24 +1356,19 @@ fun GboardKey(
             Text(text, fontSize = 20.sp, color = textColor)
         }
 
-        // Pop-up Preview (Visual "Pop")
-        AnimatedVisibility(
-            visible = isPressed && text.isNotEmpty() && !isGlideActive,
-            enter = fadeIn(tween(20)) + scaleIn(initialScale = 0.8f, animationSpec = tween(30, easing = OvershootInterpolator(2f).toEasing())),
-            exit = fadeOut(tween(20))
-        ) {
+        // Pop-up Preview (Visual "Pop") — Optimized for zero layout impact
+        if (isPressed && text.isNotEmpty() && !isGlideActive) {
             Box(
                 modifier = Modifier
                     .offset(y = (-52).dp)
-                    .size(width = 48.dp, height = 60.dp)
-                    .shadow(8.dp, RoundedCornerShape(8.dp))
-                    .background(bgColor, RoundedCornerShape(8.dp))
-                    .border(0.5.dp, Color.LightGray, RoundedCornerShape(8.dp)),
+                    .size(width = 44.dp, height = 54.dp)
+                    .shadow(4.dp, RoundedCornerShape(6.dp))
+                    .background(bgColor, RoundedCornerShape(6.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = text,
-                    fontSize = 30.sp,
+                    fontSize = 28.sp,
                     fontWeight = FontWeight.Bold,
                     color = textColor
                 )
@@ -1257,18 +1380,60 @@ fun GboardKey(
 // Extension to use Interpolator as Easing
 fun Interpolator.toEasing() = Easing { x -> getInterpolation(x) }
 @Composable
-fun GboardFuncKey(modifier: Modifier = Modifier, onClick: () -> Unit, bgColor: Color, autoRepeat: Boolean = false, showBorders: Boolean = true, onFeedback: (() -> Unit)? = null, content: @Composable BoxScope.() -> Unit) {
+fun GboardFuncKey(
+    modifier: Modifier = Modifier, 
+    onClick: () -> Unit, 
+    bgColor: Color, 
+    autoRepeat: Boolean = false, 
+    showBorders: Boolean = true, 
+    onFeedback: (() -> Unit)? = null, 
+    content: @Composable BoxScope.() -> Unit
+) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
+    var isPressed by remember { mutableStateOf(false) }
 
-    // Trigger feedback on press for functional keys too
-    LaunchedEffect(isPressed) {
-        if (isPressed) {
-            onFeedback?.invoke()
-        }
+    // Fix stale closure: ensure pointerInput always calls the latest onClick/onFeedback
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnFeedback by rememberUpdatedState(onFeedback)
+
+    LaunchedEffect(isPressed) { 
+        if (isPressed && autoRepeat) { 
+            delay(300)
+            while (isPressed) { 
+                currentOnClick()
+                delay(60) 
+            } 
+        } 
     }
-    LaunchedEffect(isPressed) { if (isPressed && autoRepeat) { delay(300); while (isPressed) { onClick(); delay(60) } } }
-    Box(modifier = modifier.height(44.dp).shadow(if(showBorders && !isPressed) 0.2.dp else 0.dp, RoundedCornerShape(4.dp)).clip(RoundedCornerShape(4.dp)).background(if (isPressed) bgColor.copy(alpha = 0.8f) else bgColor).clickable(interactionSource = interactionSource, indication = null, onClick = onClick), contentAlignment = Alignment.Center, content = content)
+
+    Box(
+        modifier = modifier
+            .height(44.dp)
+            .shadow(if (showBorders && !isPressed) 0.2.dp else 0.dp, RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(4.dp))
+            .graphicsLayer {
+                alpha = if (isPressed) 0.8f else 1f
+            }
+            .drawBehind {
+                drawRect(bgColor)
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        isPressed = true
+                        currentOnFeedback?.invoke()
+                        try {
+                            awaitRelease()
+                        } finally {
+                            isPressed = false
+                        }
+                    },
+                    onTap = { currentOnClick() }
+                )
+            },
+        contentAlignment = Alignment.Center,
+        content = content
+    )
 }
 @Composable
 fun TranslationKeyboard(
@@ -1358,7 +1523,7 @@ fun TranslationKeyboard(
         EnglishKeyboard(
             onKeyPress = onKeyPress,
             isShiftActive = false,
-            onShiftChange = {},
+            onShiftChange = { _, _ -> },
             onDelete = { onKeyPress("\b") },
             onSpace = { onKeyPress(" ") },
             onEnter = onInsert,
@@ -2035,25 +2200,24 @@ fun GifKeyboard(
     imageLoader: ImageLoader,
     onCreateGif: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     val gifUrls = remember { mutableStateListOf<Pair<String, String>>() }
     var isLoading by remember { mutableStateOf(false) }
-    // ImageLoader not needed for placeholder display
 
     LaunchedEffect(searchQuery) {
         isLoading = true
         withContext(Dispatchers.IO) {
             try {
-                // Official documentation demo key
+                // Tenor API Key
                 val apiKey = "LIVDSRZULELA"
 
-                // Using api.tenor.com as a more stable fallback for some regions
                 val endpoint = if (searchQuery.isEmpty())
-                    "https://api.tenor.com/v1/trending?key=$apiKey&limit=20&media_filter=minimal"
+                    "https://g.tenor.com/v1/trending?key=$apiKey&limit=25"
                 else
-                    "https://api.tenor.com/v1/search?q=${URLEncoder.encode(searchQuery, "UTF-8")}&key=$apiKey&limit=20&media_filter=minimal"
+                    "https://g.tenor.com/v1/search?q=${URLEncoder.encode(searchQuery, "UTF-8")}&key=$apiKey&limit=25"
 
-                Log.d("GifKeyboard", "Fetching GIFs: $endpoint")
+                Log.d("GifKeyboard", "Fetching GIFs from Tenor: $endpoint")
                 val response = URL(endpoint).readText()
                 val json = JSONObject(response)
 
@@ -2062,43 +2226,31 @@ fun GifKeyboard(
                     val newGifs = mutableListOf<Pair<String, String>>()
                     for (i in 0 until results.length()) {
                         val obj = results.getJSONObject(i)
-                        val media = obj.getJSONArray("media")
-                        if (media.length() > 0) {
-                            val formats = media.getJSONObject(0)
-                            // Try multiple formats: tinygif is best for previews, otherwise gif
-                            val url = when {
-                                formats.has("tinygif") -> formats.getJSONObject("tinygif").getString("url")
-                                formats.has("gif") -> formats.getJSONObject("gif").getString("url")
-                                formats.has("nanogif") -> formats.getJSONObject("nanogif").getString("url")
-                                else -> null
-                            }
-                            
-                            if (url != null) {
-                                val desc = obj.optString("content_description", "Gif")
-                                newGifs.add(url to desc)
-                                Log.d("GifKeyboard", "Added GIF: $url")
-                            }
-                        }
+                        val media = obj.getJSONArray("media").getJSONObject(0)
+                        // tinygif is perfect for keyboard previews
+                        val url = media.getJSONObject("tinygif").getString("url")
+                        val desc = obj.optString("content_description", "Gif")
+                        newGifs.add(url to desc)
                     }
                     withContext(Dispatchers.Main) {
                         gifUrls.clear()
                         gifUrls.addAll(newGifs)
                         isLoading = false
-                        Log.d("GifKeyboard", "Successfully loaded ${newGifs.size} GIFs")
                     }
                 } else {
-                    Log.e("GifKeyboard", "API Response has no 'results' field. Response: $response")
                     withContext(Dispatchers.Main) { isLoading = false }
                 }
             } catch (e: Exception) {
-                Log.e("GifKeyboard", "Error: ${e.message}", e)
+                Log.e("GifKeyboard", "Error fetching Tenor GIFs", e)
                 withContext(Dispatchers.Main) { isLoading = false }
             }
         }
     }
+    
     var isSearching by remember { mutableStateOf(false) }
+
     Column(modifier = Modifier.fillMaxWidth().height(280.dp)) {
-         // Search Header (Optimized)
+        // --- 1. Search Header ---
         Row(
             modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -2107,7 +2259,9 @@ fun GifKeyboard(
                 Icons.AutoMirrored.Filled.ArrowBack,
                 null,
                 tint = textColor.copy(0.6f),
-                modifier = Modifier.size(20.dp).clickable { onBack() }
+                modifier = Modifier.size(20.dp).clickable { 
+                    if (isSearching) isSearching = false else onBack()
+                }
             )
             Spacer(modifier = Modifier.width(12.dp))
             Box(
@@ -2121,121 +2275,124 @@ fun GifKeyboard(
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (searchQuery.isEmpty()) {
-                    Text("Search Giphy", color = textColor.copy(0.4f), fontSize = 14.sp)
+                    Text("Search Tenor GIFs", color = textColor.copy(0.4f), fontSize = 14.sp)
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(searchQuery, color = textColor, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                        Icon(Icons.Default.Close, null, tint = textColor.copy(0.5f), modifier = Modifier.size(18.dp).clickable { searchQuery = ""; isSearching = false })
+                        Icon(Icons.Default.Close, null, tint = textColor.copy(0.5f), modifier = Modifier.size(18.dp).clickable { searchQuery = "" })
                     }
                 }
             }
 
             Spacer(modifier = Modifier.width(12.dp))
-            Icon(
-                Icons.Default.CameraAlt,
-                "Create GIF",
-                tint = GboardTeal,
-                modifier = Modifier.size(22.dp).clickable { onCreateGif() }
-            )
-            Spacer(modifier = Modifier.width(8.dp))
+            IconButton(onClick = onCreateGif) {
+                Icon(Icons.Default.CameraAlt, "Create GIF", tint = GboardTeal, modifier = Modifier.size(22.dp))
+            }
+            Spacer(modifier = Modifier.width(4.dp))
             Text("Tenor", color = textColor.copy(0.4f), fontSize = 10.sp)
         }
-        if (isLoading && gifUrls.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("Loading...", color = textColor.copy(0.5f), fontSize = 12.sp)
-            }
-        } else if (!isSearching) {
-            // Display GIFs Grid
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier.weight(1f).padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                items(gifUrls.size) { index ->
-                    val (url, desc) = gifUrls[index]
-                    // GIF display using AsyncImage with click feedback
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val isPressed by interactionSource.collectIsPressedAsState()
-                    val scale by animateFloatAsState(if (isPressed) 0.95f else 1f)
-                    
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(110.dp) // Slightly taller for better view
-                            .graphicsLayer(scaleX = scale, scaleY = scale)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color.Gray.copy(0.1f))
-                            .clickable(
-                                interactionSource = interactionSource,
-                                indication = null,
-                                onClick = { onItemClick(url.toUri(), desc) }
-                            ),
-                        contentAlignment = Alignment.Center
+
+        // --- 2. Results Area ---
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (isLoading && gifUrls.isEmpty()) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp), color = textColor.copy(0.5f), strokeWidth = 2.dp)
+                    }
+                } else {
+                    // Display GIFs Grid
+                    LazyVerticalStaggeredGrid(
+                        columns = StaggeredGridCells.Fixed(2),
+                        modifier = Modifier.weight(1f).padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalItemSpacing = 6.dp
                     ) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(LocalContext.current)
-                                .data(url)
-                                .crossfade(true)
-                                .build(),
-                            contentDescription = desc,
-                            imageLoader = imageLoader,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        // Add a small "GIF" tag to make it clear
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(4.dp)
-                                .background(Color.Black.copy(0.6f), RoundedCornerShape(2.dp))
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        items(gifUrls.size) { index ->
+                            val (url, desc) = gifUrls[index]
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(textColor.copy(0.05f))
+                                    .clickable { onItemClick(url.toUri(), desc) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(url)
+                                        .crossfade(true)
+                                        .build(),
+                                    contentDescription = desc,
+                                    imageLoader = imageLoader,
+                                    contentScale = ContentScale.FillWidth,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(4.dp)
+                                        .background(Color.Black.copy(0.6f), RoundedCornerShape(2.dp))
+                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                ) {
+                                    Text("GIF", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
+                    // Tag row (only if not searching)
+                    if (!isSearching) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp, horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("GIF", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                            listOf("Love", "Happy", "Sad", "Funny", "Confused", "Wow", "Bye").forEach { tag ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(textColor.copy(0.1f))
+                                        .clickable { searchQuery = tag }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(tag, color = textColor, fontSize = 11.sp)
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            // Tag row at bottom
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("Love", "Happy", "Sad", "Funny", "Confused", "Wow", "Bye").forEach { tag ->
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(textColor.copy(0.1f))
-                            .clickable { searchQuery = tag }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(tag, color = textColor, fontSize = 11.sp)
+            // --- 3. Typing Overlay ---
+            if (isSearching) {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(Color.Black.copy(0.05f)),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    // Match current theme for search keyboard
+                    val isDark = textColor == Color.White
+                    Box(modifier = Modifier.fillMaxWidth().background(if(isDark) Color(0xFF303134) else Color(0xFFDADCE0))) {
+                        EnglishKeyboard(
+                            onKeyPress = { searchQuery += it },
+                            isShiftActive = false,
+                            onShiftChange = { _, _ -> },
+                            onDelete = { if(searchQuery.isNotEmpty()) searchQuery = searchQuery.substring(0, searchQuery.length-1) },
+                            onSpace = { searchQuery += " " },
+                            onEnter = { isSearching = false },
+                            onSymbols = {},
+                            onLanguageSwitch = {},
+                            keyColor = if(isDark) Color(0xFF3C4043) else Color.White,
+                            textColor = textColor,
+                            funcKeyColor = if(isDark) Color(0xFF303134) else Color(0xFFDADCE0),
+                            onFeedback = {},
+                            showBorders = true
+                        )
                     }
                 }
-            }
-        } else {
-            // Searching Mode: Lock the keyboard to the very bottom of the GIF area
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-                EnglishKeyboard(
-                    onKeyPress = { searchQuery += it },
-                    isShiftActive = false,
-                    onShiftChange = {},
-                    onDelete = { if(searchQuery.isNotEmpty()) searchQuery = searchQuery.substring(0, searchQuery.length-1) },
-                    onSpace = { searchQuery += " " },
-                    onEnter = { isSearching = false },
-                    onSymbols = {},
-                    onLanguageSwitch = {},
-                    keyColor = Color.White,
-                    textColor = Color.Black,
-                    funcKeyColor = Color(0xFFDADCE0),
-                    onFeedback = {},
-                    showBorders = true
-                )
             }
         }
     }
 }
+
 @Composable
 fun VoiceRow(
     voiceViewModel: VoiceViewModel,
@@ -2597,6 +2754,52 @@ fun FontSelectionStrip(viewModel: FontViewModel, textColor: Color) {
                     text = style.label,
                     color = if (isSelected) GboardTeal.copy(0.7f) else textColor.copy(0.4f),
                     fontSize = 10.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun StickerDesignStrip(viewModel: TextStickerViewModel, textColor: Color) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        viewModel.designs.forEach { design ->
+            val isSelected = viewModel.selectedDesign.id == design.id
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (isSelected) GboardTeal.copy(0.15f) else Color.Transparent)
+                    .border(
+                        if (isSelected) 1.5.dp else 0.dp, 
+                        if (isSelected) GboardTeal else Color.Transparent, 
+                        RoundedCornerShape(10.dp)
+                    )
+                    .clickable { 
+                        viewModel.selectedDesign = design
+                    }
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = design.label,
+                    color = Color(design.textColor),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = TextStyle(
+                        shadow = Shadow(
+                            color = Color(design.shadowColor),
+                            offset = Offset(0.5f, 0.5f),
+                            blurRadius = 2f
+                        )
+                    )
                 )
             }
         }

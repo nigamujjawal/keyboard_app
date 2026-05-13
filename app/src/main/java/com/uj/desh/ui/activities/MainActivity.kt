@@ -127,7 +127,8 @@ private fun MainActivityContent(
                     currentStep.intValue = 3
                 },
                 onSkip = { currentStep.intValue = 3 },
-                enabledKeyboardsInfo = keyboards
+                enabledKeyboardsInfo = keyboards,
+                onNavigateToStep3 = {currentStep.intValue=3}
             )
         }
         else -> {
@@ -136,4 +137,4 @@ private fun MainActivityContent(
             )
         }
     }
-}
+}

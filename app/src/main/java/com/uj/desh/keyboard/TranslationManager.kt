@@ -14,7 +14,7 @@ import java.net.URLEncoder
 object TranslateLanguage {
     const val ENGLISH = "en"
     const val HINDI = "hi"
-}
+} 
 
 class TranslationManager {
     private var currentSource = TranslateLanguage.ENGLISH
@@ -43,6 +43,5 @@ class TranslationManager {
             "Error: ${e.localizedMessage}"
         }
     }
-
     fun close() {}
 }

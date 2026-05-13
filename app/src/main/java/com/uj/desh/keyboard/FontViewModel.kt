@@ -19,6 +19,7 @@ enum class FontStyle(val label: String, val example: String) {
 class FontViewModel : ViewModel() {
     var selectedFont by mutableStateOf(FontStyle.NORMAL)
     var isFontStripVisible by mutableStateOf(false)
+    private val fontCache = mutableMapOf<Pair<String, FontStyle>, String>()
 
     fun toggleFontStrip() {
         isFontStripVisible = !isFontStripVisible
@@ -26,24 +27,23 @@ class FontViewModel : ViewModel() {
 
     fun applyFont(text: String): String {
         if (selectedFont == FontStyle.NORMAL) return text
-        
-        val sb = StringBuilder()
-        var i = 0
-        while (i < text.length) {
-            val codePoint = text.codePointAt(i)
-            val charCount = Character.charCount(codePoint)
-            
-            if (charCount == 1) {
-                // BMP character - attempt transformation
-                sb.append(transformChar(text[i], selectedFont))
-            } else {
-                // Supplementary character (Emoji or already transformed font)
-                // We keep it as is to avoid breaking surrogate pairs
-                sb.append(text.substring(i, i + charCount))
+        val cacheKey = text to selectedFont
+        return fontCache.getOrPut(cacheKey) {
+            val sb = StringBuilder()
+            var i = 0
+            while (i < text.length) {
+                val codePoint = text.codePointAt(i)
+                val charCount = Character.charCount(codePoint)
+                
+                if (charCount == 1) {
+                    sb.append(transformChar(text[i], selectedFont))
+                } else {
+                    sb.append(text.substring(i, i + charCount))
+                }
+                i += charCount
             }
-            i += charCount
+            sb.toString()
         }
-        return sb.toString()
     }
 
 

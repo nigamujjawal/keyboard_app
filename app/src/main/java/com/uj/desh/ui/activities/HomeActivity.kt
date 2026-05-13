@@ -3,6 +3,8 @@ package com.uj.desh.ui.activities
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.util.Log
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -32,10 +34,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uj.desh.R
 import com.uj.desh.keyboard.KeyboardSettings
+import java.util.*
 
 class HomeActivity : ComponentActivity() {
+    private var textToSpeech: TextToSpeech? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // TextToSpeech initialize करो
+        textToSpeech = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                Log.d("TTS", "TextToSpeech initialized successfully")
+                // Audio play करो जब initialization complete हो
+                playSuccessAudio(textToSpeech, this)
+            } else {
+                Log.e("TTS", "TextToSpeech initialization failed")
+            }
+        }
+
         setContent {
             HomeScreen(
                 onThemesClick = {
@@ -47,6 +64,13 @@ class HomeActivity : ComponentActivity() {
                 context = this
             )
         }
+    }
+
+    override fun onDestroy() {
+        // TextToSpeech को cleanup करो
+        textToSpeech?.stop()
+        textToSpeech?.shutdown()
+        super.onDestroy()
     }
 }
 
@@ -64,10 +88,10 @@ enum class PreviewType {
 }
 
 val layoutItems = listOf(
-    LayoutItem("hindi",       "abc \u2192 \u0939\u093F\u0902\u0926\u0940",   PreviewType.HINDI,       isSelected = true),
+    LayoutItem("hindi",       "abc → हिंदी",   PreviewType.HINDI,       isSelected = true),
     LayoutItem("english",     "English",         PreviewType.ENGLISH,     isSelected = false),
     LayoutItem("handwriting", "Handwriting",     PreviewType.HANDWRITING, isSelected = false),
-    LayoutItem("akshar",      "\u0905\u0915\u094D\u0937\u0930",           PreviewType.AKSHAR,      isSelected = false),
+    LayoutItem("akshar",      "अक्षर",           PreviewType.AKSHAR,      isSelected = false),
     LayoutItem("voice",       "Voice typing",    PreviewType.VOICE,       isSelected = false),
 )
 
@@ -98,7 +122,7 @@ fun HomeScreen(
                                 .background(green, RoundedCornerShape(10.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("\u0905", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text("अ", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
@@ -130,7 +154,7 @@ fun HomeScreen(
         containerColor = Color(0xFFF5F5F5)
     ) { padding ->
         Column(modifier = Modifier.padding(padding)) {
-            
+
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier
@@ -145,7 +169,7 @@ fun HomeScreen(
                     LayoutCard(
                         item = item.copy(isSelected = isSelected),
                         green = green,
-                        onClick = { 
+                        onClick = {
                             selectedLayout = item.label
                             settings.selectedLayout = item.label
                         }
@@ -154,18 +178,18 @@ fun HomeScreen(
 
                 // Voice typing — spans full width
                 item(span = { GridItemSpan(2) }) {
-                   Column(horizontalAlignment = Alignment.Start, modifier = Modifier.fillMaxWidth()) {
+                    Column(horizontalAlignment = Alignment.Start, modifier = Modifier.fillMaxWidth()) {
                         val isVoiceSelected = selectedLayout.contains("Voice", ignoreCase = true)
                         LayoutCard(
                             item = layoutItems.last().copy(isSelected = isVoiceSelected),
                             green = green,
-                            onClick = { 
+                            onClick = {
                                 selectedLayout = "Voice typing"
                                 settings.selectedLayout = "Voice typing"
                             },
                             modifier = Modifier.width(180.dp)
                         )
-                   }
+                    }
                 }
             }
 
@@ -189,9 +213,9 @@ fun HomeScreen(
                             unfocusedContainerColor = Color(0xFFF5F5F5)
                         )
                     )
-                    
+
                     Spacer(modifier = Modifier.height(8.dp))
-                    
+
                     TextButton(
                         onClick = {
                             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -279,8 +303,8 @@ fun LayoutCard(
 // ── Previews ──
 @Composable fun HindiPreview() { Box(Modifier.fillMaxSize()) { Text("नमस्ते", color = Color.White, modifier = Modifier.align(Alignment.Center)) } }
 @Composable fun EnglishPreview() { Box(Modifier.fillMaxSize()) { Text("Hello", color = Color.White, modifier = Modifier.align(Alignment.Center)) } }
-@Composable fun HandwritingPreview() { Box(Modifier.fillMaxSize(), Alignment.Center) { Text("\u0950", fontSize = 32.sp, color = Color.Gray) } }
-@Composable fun AksharPreview() { Box(Modifier.fillMaxSize(), Alignment.Center) { Text("\u0905 \u0906 \u0907", color = Color.White) } }
+@Composable fun HandwritingPreview() { Box(Modifier.fillMaxSize(), Alignment.Center) { Text("ॐ", fontSize = 32.sp, color = Color.Gray) } }
+@Composable fun AksharPreview() { Box(Modifier.fillMaxSize(), Alignment.Center) { Text("अ आ इ", color = Color.White) } }
 @Composable fun VoicePreview() { Box(Modifier.fillMaxSize(), Alignment.Center) { Icon(Icons.Default.Mic, null, tint = Color.Gray, modifier = Modifier.size(48.dp)) } }
 
 @Composable
@@ -307,5 +331,21 @@ fun HomeBottomNav(selectedTab: Int, onTabSelected: (Int) -> Unit, green: Color) 
             label = { Text("Settings") },
             colors = NavigationBarItemDefaults.colors(selectedIconColor = green, selectedTextColor = green, indicatorColor = green.copy(alpha = 0.1f))
         )
+    }
+}
+
+private fun playSuccessAudio(textToSpeech: TextToSpeech?, context: Context) {
+    textToSpeech?.let {
+        try {
+            it.language = Locale("hi", "IN")
+            it.setPitch(1.0f)
+            it.setSpeechRate(0.9f)
+
+            val text = "देश हिंदी कीबोर्ड का इस्तेमाल आप किसी भी ऐप में कर सकते हैं"
+            it.speak(text, TextToSpeech.QUEUE_FLUSH, null)
+            Log.d("TTS", "Audio playback started")
+        } catch (e: Exception) {
+            Log.e("TTS", "Error playing audio: ${e.message}")
+        }
     }
 }

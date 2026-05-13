@@ -1,23 +1,31 @@
 package com.uj.desh.ui.screens
 
+import android.content.Context
+import android.speech.tts.TextToSpeech
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import java.util.*
 
 data class KeyboardOption(
     val name: String,
@@ -35,10 +43,38 @@ data class KeyboardInfoCompose(
 @Composable
 fun Step2SelectKeyboardScreen(
     onSelectKeyboard: (String) -> Unit,
+    onNavigateToStep3: () -> Unit,
     onSkip: () -> Unit,
     enabledKeyboardsInfo: List<KeyboardInfoCompose> = emptyList()
 ) {
     var showKeyboardDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    // TextToSpeech state
+    var textToSpeech by remember { mutableStateOf<TextToSpeech?>(null) }
+
+    // ✅ NEW: Audio muted state
+    var isMuted by remember { mutableStateOf(false) }
+
+    // Initialize TextToSpeech when screen is first opened
+    LaunchedEffect(Unit) {
+        textToSpeech = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                // Play guidance audio automatically when screen opens (only if not muted)
+                if (!isMuted) {
+                    playGuidanceAudio(textToSpeech, context)
+                }
+            }
+        }
+    }
+
+    // Cleanup TextToSpeech when composable is disposed
+    DisposableEffect(Unit) {
+        onDispose {
+            textToSpeech?.stop()
+            textToSpeech?.shutdown()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -87,14 +123,51 @@ fun Step2SelectKeyboardScreen(
         // Spacer to push content
         Spacer(modifier = Modifier.weight(0.5f))
 
-        // Step 2 Heading
-        Text(
-            text = "Step 2",
-            fontSize = 32.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.Black,
-            modifier = Modifier.padding(bottom = 20.dp)
-        )
+        // Step 2 Heading with Audio Mute/Unmute Button
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Step 2",
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.Black
+            )
+
+            // ✅ CHANGED: Audio Mute/Unmute Button
+            IconButton(
+                onClick = {
+                    isMuted = !isMuted
+
+                    if (!isMuted) {
+                        // When unmuted, play guidance audio
+                        if (textToSpeech != null) {
+                            playGuidanceAudio(textToSpeech, context)
+                        }
+                    } else {
+                        // When muted, stop any playing audio
+                        textToSpeech?.stop()
+                    }
+                },
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(
+                        color = Color(0xFFE0F2F1),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+            ) {
+                Icon(
+                    imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                    contentDescription = if (isMuted) "Unmute Audio" else "Mute Audio",
+                    tint = Color(0xFF00BCD4),
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
 
         // Select Keyboard Button
         Column(
@@ -123,26 +196,33 @@ fun Step2SelectKeyboardScreen(
         }
 
         Spacer(modifier = Modifier.weight(0.5f))
-
-//        // Skip Button
-//        TextButton(
-//            onClick = onSkip,
-//            modifier = Modifier.padding(bottom = 20.dp)
-//        ) {
-//            Text(
-//                text = "Skip for now",
-//                fontSize = 16.sp,
-//                color = Color(0xFF2D7A5E)
-//            )
-//        }
     }
 
     // Keyboard Selection Dialog
     if (showKeyboardDialog) {
         KeyboardSelectionDialog(
-            onSelectKeyboard = { keyboardId ->
-                onSelectKeyboard(keyboardId)
+            onSelectKeyboard = { keyboardId, packageName ->
                 showKeyboardDialog = false
+
+                // Validate and navigate to Step3 only if com.uj.desh is selected
+                if (packageName == "com.uj.desh") {
+                    // Just call the callbacks, no audio here
+                    onSelectKeyboard(keyboardId)
+                    onNavigateToStep3()
+                    // Success audio will play on Step 3
+                } else {
+                    // Show error message if wrong keyboard selected
+                    Toast.makeText(
+                        context,
+                        "Please select Desh Hindi Keyboard (com.uj.desh)",
+                        Toast.LENGTH_SHORT
+                    ).show()
+
+                    // ✅ Play error audio only if not muted
+                    if (!isMuted) {
+                        playErrorAudio(textToSpeech, context)
+                    }
+                }
             },
             onDismiss = { showKeyboardDialog = false },
             enabledKeyboardsInfo = enabledKeyboardsInfo
@@ -152,11 +232,12 @@ fun Step2SelectKeyboardScreen(
 
 @Composable
 fun KeyboardSelectionDialog(
-    onSelectKeyboard: (String) -> Unit,
+    onSelectKeyboard: (String, String) -> Unit,
     onDismiss: () -> Unit,
     enabledKeyboardsInfo: List<KeyboardInfoCompose> = emptyList()
 ) {
     var selectedKeyboard by remember { mutableStateOf("") }
+    var selectedPackageName by remember { mutableStateOf("") }
 
     // Convert KeyboardInfoCompose to KeyboardOption for display
     val keyboardOptions = enabledKeyboardsInfo.map { keyboardInfo ->
@@ -218,6 +299,7 @@ fun KeyboardSelectionDialog(
                                 isSelected = selectedKeyboard == keyboard.id,
                                 onClick = {
                                     selectedKeyboard = keyboard.id
+                                    selectedPackageName = keyboard.subtitle
                                 }
                             )
                         }
@@ -247,7 +329,7 @@ fun KeyboardSelectionDialog(
                     Button(
                         onClick = {
                             if (selectedKeyboard.isNotEmpty()) {
-                                onSelectKeyboard(selectedKeyboard)
+                                onSelectKeyboard(selectedKeyboard, selectedPackageName)
                             }
                         },
                         enabled = selectedKeyboard.isNotEmpty(),
@@ -338,5 +420,28 @@ private fun KeyboardOptionItem(
                 )
             )
         }
+    }
+}
+
+// Text-to-Speech Helper Functions
+private fun playGuidanceAudio(textToSpeech: TextToSpeech?, context: Context) {
+    textToSpeech?.let {
+        it.language = Locale("hi", "IN")
+        it.setPitch(1.0f)
+        it.setSpeechRate(0.9f)
+
+        val text = "अब नीचे दिए 'Select Keyboard' बटन पर क्लिक करें। उसके बाद 'Desh Hindi Keyboard' को चुनें और 'Select' बटन पर क्लिक करें।"
+        it.speak(text, TextToSpeech.QUEUE_FLUSH, null)
+    }
+}
+
+private fun playErrorAudio(textToSpeech: TextToSpeech?, context: Context) {
+    textToSpeech?.let {
+        it.language = Locale("hi", "IN")
+        it.setPitch(1.0f)
+        it.setSpeechRate(0.9f)
+
+        val text = "कृपया सही कीबोर्ड चुनें - Desh Hindi Keyboard। दोबारा कोशिश करें।"
+        it.speak(text, TextToSpeech.QUEUE_FLUSH, null)
     }
 }

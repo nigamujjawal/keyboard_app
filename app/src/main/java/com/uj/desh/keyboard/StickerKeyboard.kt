@@ -5,8 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -25,143 +26,178 @@ import androidx.core.net.toUri
 import coil.compose.AsyncImage
 
 /**
- * Sticker Keyboard View using Tenor API.
+ * Sticker Keyboard View using Stipop API.
+ * Improved to show results while typing and fixed theme integration.
  */
 @Composable
 fun StickerKeyboard(
     textColor: Color,
-    onStickerClick: (Uri, String) -> Unit,
+    onStickerClick: (Uri, String, String) -> Unit,
     onBack: () -> Unit,
-    viewModel: StickerViewModel? = null
+    viewModel: StickerViewModel = remember { StickerViewModel() },
+    keyColor: Color = Color.White,
+    funcKeyColor: Color = Color(0xFFDADCE0)
 ) {
-    val stickerViewModel = viewModel ?: remember { StickerViewModel() }
+    val displayTextColor = if (textColor == Color.Unspecified) Color.Black else textColor
+    val stickerUrls = viewModel.stickerUrls
     var isSearching by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .height(280.dp)
-            .padding(4.dp)
     ) {
-        // Search Header (Matches GifKeyboard style)
+        // --- 1. Search Header ---
         Row(
-            modifier = Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 8.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack,
                 null,
-                tint = textColor.copy(0.6f),
+                tint = displayTextColor.copy(0.6f),
                 modifier = Modifier.size(20.dp).clickable { 
                     if (isSearching) isSearching = false else onBack()
                 }
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(28.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(textColor.copy(0.05f))
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(displayTextColor.copy(0.05f))
                     .padding(horizontal = 12.dp)
                     .clickable { isSearching = true },
                 contentAlignment = Alignment.CenterStart
             ) {
-                if (stickerViewModel.searchQuery.isEmpty()) {
-                    Text("Search Stickers", color = textColor.copy(0.4f), fontSize = 12.sp)
+                if (viewModel.searchQuery.isEmpty()) {
+                    Text("Search Stickers", color = displayTextColor.copy(0.4f), fontSize = 14.sp)
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stickerViewModel.searchQuery, color = textColor, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text(viewModel.searchQuery, color = displayTextColor, fontSize = 14.sp, modifier = Modifier.weight(1f))
                         Icon(
                             Icons.Default.Close, 
                             null, 
-                            tint = textColor.copy(0.5f), 
-                            modifier = Modifier.size(16.dp).clickable { 
-                                stickerViewModel.searchStickers("")
-                                isSearching = false 
-                            }
+                            tint = displayTextColor.copy(0.5f), 
+                            modifier = Modifier.size(18.dp).clickable { viewModel.searchStickers("") }
                         )
                     }
                 }
             }
-
+            
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Tenor", color = textColor.copy(0.4f), fontSize = 9.sp)
+            Text("Stipop", color = displayTextColor.copy(0.4f), fontSize = 10.sp)
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
-
-        if (stickerViewModel.isLoading && stickerViewModel.stickerUrls.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("Loading Stickers...", color = textColor.copy(0.5f), fontSize = 12.sp)
-            }
-        } else if (!isSearching) {
-            // Sticker Grid
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                modifier = Modifier.weight(1f).padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(stickerViewModel.stickerUrls.size) { index ->
-                    val (url, desc) = stickerViewModel.stickerUrls[index]
-                    Box(
-                        modifier = Modifier
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(textColor.copy(0.05f))
-                            .clickable { onStickerClick(url.toUri(), desc) },
-                        contentAlignment = Alignment.Center
+        // --- 2. Results Area ---
+        // We always show the results area, but it shrinks when the keyboard is open
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (viewModel.isLoading && stickerUrls.isEmpty()) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp), color = displayTextColor.copy(0.5f), strokeWidth = 2.dp)
+                    }
+                } else {
+                    // Display Stickers Grid (Staggered for premium "edge-to-edge" look)
+                    LazyVerticalStaggeredGrid(
+                        columns = StaggeredGridCells.Fixed(3),
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(1.dp), // Minimal spacing for "fit" look
+                        verticalItemSpacing = 1.dp
                     ) {
-                        AsyncImage(
-                            model = url,
-                            contentDescription = desc,
-                            modifier = Modifier.fillMaxSize().padding(4.dp),
-                            contentScale = ContentScale.Fit
+                        items(stickerUrls.size) { index ->
+                            // Pagination: Trigger loadMore when we reach the last few items
+                            if (index >= stickerUrls.size - 6) {
+                                viewModel.loadMore()
+                            }
+                            
+                            val item = stickerUrls[index]
+                            val url = item.url
+                            val desc = item.keyword
+                            val id = item.id
+                            
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { 
+                                        viewModel.registerStickerSend(id)
+                                        onStickerClick(url.toUri(), desc, id) 
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AsyncImage(
+                                    model = url,
+                                    contentDescription = desc,
+                                    contentScale = ContentScale.FillWidth,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                        
+                        // Show loading indicator at the bottom if more are being fetched
+                        if (viewModel.isLoading && stickerUrls.isNotEmpty()) {
+                            item {
+                                Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = displayTextColor.copy(0.5f))
+                                }
+                            }
+                        }
+                    }
+
+                    // Tag row (only visible when not searching)
+                    if (!isSearching) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp, horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf("Love", "Happy", "Sad", "Funny", "Confused", "Wow", "Bye").forEach { tag ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(displayTextColor.copy(0.1f))
+                                        .clickable { 
+                                            viewModel.searchStickers(tag)
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(tag, color = displayTextColor, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- 3. Typing Overlay ---
+            // If searching, we show the keyboard at the bottom
+            if (isSearching) {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(Color.Black.copy(0.05f)), // Subtle overlay to focus on keyboard
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth().background(keyColor.copy(0.95f))) {
+                        EnglishKeyboard(
+                            onKeyPress = { viewModel.searchStickers(viewModel.searchQuery + it) },
+                            isShiftActive = false,
+                            onShiftChange = { _, _ -> },
+                            onDelete = { 
+                                if(viewModel.searchQuery.isNotEmpty()) {
+                                    viewModel.searchStickers(viewModel.searchQuery.dropLast(1))
+                                }
+                            },
+                            onSpace = { viewModel.searchStickers(viewModel.searchQuery + " ") },
+                            onEnter = { isSearching = false },
+                            onSymbols = {},
+                            onLanguageSwitch = {},
+                            keyColor = keyColor,
+                            textColor = displayTextColor,
+                            funcKeyColor = funcKeyColor,
+                            onFeedback = {},
+                            showBorders = true
                         )
                     }
                 }
-            }
-
-            // Tag row at bottom (like GifKeyboard)
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("Love", "Happy", "Sad", "Funny", "Confused", "Wow", "Bye", "Angry", "Cute").forEach { tag ->
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(textColor.copy(0.1f))
-                            .clickable { stickerViewModel.searchStickers(tag) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(tag, color = textColor, fontSize = 11.sp)
-                    }
-                }
-            }
-        } else {
-            // Searching Mode: Lock the keyboard to the very bottom
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-                EnglishKeyboard(
-                    onKeyPress = { stickerViewModel.searchStickers(stickerViewModel.searchQuery + it) },
-                    isShiftActive = false,
-                    onShiftChange = {},
-                    onDelete = { 
-                        if(stickerViewModel.searchQuery.isNotEmpty()) {
-                            stickerViewModel.searchStickers(stickerViewModel.searchQuery.substring(0, stickerViewModel.searchQuery.length - 1))
-                        }
-                    },
-                    onSpace = { stickerViewModel.searchStickers(stickerViewModel.searchQuery + " ") },
-                    onEnter = { isSearching = false },
-                    onSymbols = {},
-                    onLanguageSwitch = {},
-                    keyColor = Color.White,
-                    textColor = Color.Black,
-                    funcKeyColor = Color(0xFFDADCE0),
-                    onFeedback = {},
-                    showBorders = true
-                )
             }
         }
     }
