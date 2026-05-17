@@ -364,7 +364,7 @@ fun HandwritingKeyboard(
                 { onSpace() },
                 themeKeyColor,
                 textColor,
-                onFeedback
+                { _ -> onFeedback() }
             )
 
             // Backspace

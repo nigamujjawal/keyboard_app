@@ -32,7 +32,7 @@ class InputLogicHandler(
     private val onUpdateQuery: (String) -> Unit = {},
     var isPhoneticMode: Boolean = false
 ) {
-    private val suggestionManager = SuggestionManager(context)
+    private val heliSuggest = HeliSuggest(context)
     private var currentInputConnection: InputConnection? = null
     private var currentEditorInfo: EditorInfo? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -40,6 +40,7 @@ class InputLogicHandler(
 
     // Tracks current word being composed
     private val composingText = StringBuilder()
+    private var lastCommittedWord: String? = null
 
     // Performance optimizations
     private var lastSuggestionUpdate = 0L
@@ -57,6 +58,7 @@ class InputLogicHandler(
         }
         // Always reset composing state on new connection to prevent stale state
         composingText.clear()
+        lastCommittedWord = null
         onUpdateSuggestions(emptySuggestionsList)
         onUpdateQuery("")
     }
@@ -113,23 +115,29 @@ class InputLogicHandler(
         } else {
             // Punctuation/special char: commit word immediately
             if (composingText.isNotEmpty()) {
+                val word = composingText.toString()
+                heliSuggest.onWordCommitted(word, lastCommittedWord)
+                lastCommittedWord = word
                 ic.finishComposingText()
                 composingText.clear()
             }
             ic.commitText(text, 1)
-            onUpdateSuggestions(emptySuggestionsList)
+            
+            // After punctuation, show next-word predictions
+            updateSuggestionsDebounced()
             onUpdateQuery("")
         }
     }
 
     /**
      * ⚡ DEBOUNCED: Suggestions update only every 80ms (like Gboard)
+     * Set forceUpdate = true to bypass the timer (used for clicks/space)
      */
-    private fun updateSuggestionsDebounced() {
+    private fun updateSuggestionsDebounced(forceUpdate: Boolean = false) {
         val now = System.currentTimeMillis()
 
-        // Skip if we just updated (debouncing)
-        if (now - lastSuggestionUpdate < suggestionDebounceMs) {
+        // Skip if we just updated (debouncing), unless forced
+        if (!forceUpdate && (now - lastSuggestionUpdate < suggestionDebounceMs)) {
             return
         }
         lastSuggestionUpdate = now
@@ -137,26 +145,9 @@ class InputLogicHandler(
         // Launch on background thread (non-blocking)
         coroutineScope.launch(Dispatchers.Default) {
             val word = composingText.toString()
-            if (word.isEmpty()) {
-                mainHandler.post { onUpdateSuggestions(emptySuggestionsList) }
-                return@launch
-            }
-
-            // Check cache first (⚡ instant)
-            val cached = cachedSuggestions[word]
-            if (cached != null) {
-                mainHandler.post { onUpdateSuggestions(cached) }
-                return@launch
-            }
-
+            
             // Get fresh suggestions (background thread)
-            val suggestions = suggestionManager.getSuggestions(word)
-
-            // Cache result
-            cachedSuggestions[word] = suggestions
-            if (cachedSuggestions.size > maxCacheSize) {
-                cachedSuggestions.remove(cachedSuggestions.keys.first())
-            }
+            val suggestions = heliSuggest.getSuggestions(word, lastCommittedWord, isPhoneticMode)
 
             // Update UI (main thread)
             mainHandler.post { onUpdateSuggestions(suggestions) }
@@ -178,8 +169,15 @@ class InputLogicHandler(
 
         ic.commitText(text, 1)
         ic.commitText(" ", 1)
+        
+        heliSuggest.onWordCommitted(text, lastCommittedWord)
+        lastCommittedWord = text
+        
         composingText.clear()
         cachedSuggestions.clear()
+        
+        // Update for next-word prediction
+        updateSuggestionsDebounced(forceUpdate = true)
     }
 
     fun handleSpace() {
@@ -187,17 +185,24 @@ class InputLogicHandler(
 
         if (composingText.isNotEmpty()) {
             val word = composingText.toString()
+            var committedWord = word
+            
             if (isPhoneticMode && PhoneticTransliterator.hasMapping(word)) {
-                ic.commitText(PhoneticTransliterator.transliterate(word), 1)
+                committedWord = PhoneticTransliterator.transliterate(word)
+                ic.commitText(committedWord, 1)
                 composingText.clear()
             } else {
                 ic.finishComposingText()
                 composingText.clear()
             }
+            
+            heliSuggest.onWordCommitted(committedWord, lastCommittedWord)
+            lastCommittedWord = committedWord
         }
         ic.commitText(" ", 1)
 
-        onUpdateSuggestions(emptySuggestionsList)
+        // After space, show next-word predictions
+        updateSuggestionsDebounced(forceUpdate = true)
         onUpdateQuery("")
     }
 
@@ -242,6 +247,10 @@ class InputLogicHandler(
         } else {
             // No composing text: delete previous character
             performSimpleDelete(ic)
+            // Reset last committed word if we delete into it? 
+            // For now, just reset next-word prediction context
+            lastCommittedWord = null
+            updateSuggestionsDebounced()
         }
     }
 
@@ -270,13 +279,20 @@ class InputLogicHandler(
 
         if (composingText.isNotEmpty()) {
             val word = composingText.toString()
+            var committedWord = word
+            
             if (isPhoneticMode && PhoneticTransliterator.hasMapping(word)) {
-                ic.commitText(PhoneticTransliterator.transliterate(word), 1)
+                committedWord = PhoneticTransliterator.transliterate(word)
+                ic.commitText(committedWord, 1)
                 composingText.clear()
             } else {
                 ic.finishComposingText()
                 composingText.clear()
             }
+            
+            heliSuggest.onWordCommitted(committedWord, lastCommittedWord)
+            lastCommittedWord = committedWord
+            
             onUpdateSuggestions(emptySuggestionsList)
             onUpdateQuery("")
         }
@@ -325,16 +341,49 @@ class InputLogicHandler(
     fun handleSuggestionSelection(suggestion: String) {
         val ic = currentInputConnection ?: return
 
+        val currentWord = composingText.toString()
+        
+        // Logic: If we are currently typing a word (Gha...) and the suggestion is a 
+        // completion (Ghar), we replace it.
+        // If the suggestion is a NEXT word (pe) that doesn't start with what we typed,
+        // we finish the current word first, then add the suggestion.
+        if (currentWord.isNotEmpty() && !suggestion.startsWith(currentWord, ignoreCase = true)) {
+            ic.finishComposingText()
+            ic.commitText(" ", 1)
+            composingText.clear()
+        }
+
         ic.commitText(suggestion, 1)
         ic.commitText(" ", 1)
+        
+        heliSuggest.onWordCommitted(suggestion, lastCommittedWord)
+        lastCommittedWord = suggestion
+        
         composingText.clear()
         cachedSuggestions.clear()
 
-        onUpdateSuggestions(emptySuggestionsList)
+        // Show next-word predictions after selection
+        updateSuggestionsDebounced(forceUpdate = true)
         onUpdateQuery("")
     }
 
+    fun handleGlide(swipedChars: String) {
+        val ic = currentInputConnection ?: return
+        val suggestions = heliSuggest.getGlideSuggestions(swipedChars)
+        val bestMatch = suggestions.firstOrNull() ?: swipedChars
+        
+        ic.commitText(bestMatch, 1)
+        ic.commitText(" ", 1)
+        
+        heliSuggest.onWordCommitted(bestMatch, lastCommittedWord)
+        lastCommittedWord = bestMatch
+        
+        composingText.clear()
+        updateSuggestionsDebounced(forceUpdate = true)
+    }
+
     fun destroy() {
+
         coroutineScope.cancel()
         cachedSuggestions.clear()
     }

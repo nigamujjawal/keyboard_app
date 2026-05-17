@@ -77,6 +77,7 @@ data class ThemeCategory(
 fun ThemeScreen(context: Context) {
     val settings = remember { KeyboardSettings(context) }
     var showBorders by remember { mutableStateOf(settings.showKeyBorders) }
+    var enableRgbWave by remember { mutableStateOf(settings.enableRgbWave) }
     val green = Color(0xFF2D7A5E)
     val lightGreen = Color(0xFFE8F5E9)
 
@@ -139,6 +140,28 @@ fun ThemeScreen(context: Context) {
                         )
                     )
                 }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.White)
+                        .padding(horizontal = 24.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("RGB Wave Effects", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Switch(
+                        checked = enableRgbWave,
+                        onCheckedChange = { 
+                            enableRgbWave = it
+                            settings.enableRgbWave = it
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = green
+                        )
+                    )
+                }
                 NavigationBar(containerColor = Color.White) {
                     NavigationBarItem(
                         selected = false,
@@ -182,6 +205,23 @@ fun ThemeScreen(context: Context) {
                     ThemePreview("Glass", Color.White.copy(0.1f), type = ThemeType.EFFECT),
                     ThemePreview("Neon", Color.Cyan.copy(0.2f), type = ThemeType.EFFECT),
                     ThemePreview("Shadow", Color.Black.copy(0.2f), type = ThemeType.EFFECT)
+                )),
+                ThemeCategory("Premium Animated", listOf(
+                    ThemePreview("Cyberpunk 2077", Color(0xFFFCEE09), Color(0xFF00F0FF), isDark = true),
+                    ThemePreview("Aurora Borealis", Color(0xFF0052FF), Color(0xFF00FFD1), isDark = true),
+                    ThemePreview("Matrix Hacker", Color.Black, Color(0xFF00FF41), isDark = true),
+                    ThemePreview("Galaxy Deep Space", Color(0xFF2A005E), Color(0xFFFF007F), isDark = true),
+                    ThemePreview("RGB Mechanical", Color.Red, Color.Blue, isDark = true),
+                    ThemePreview("Quantum Flux", Color(0xFF4158D0), Color(0xFFFFCC70), isDark = true),
+                    ThemePreview("Liquid Metal", Color(0xFFB0BEC5), Color(0xFFECEFF1), isDark = false),
+                    ThemePreview("Lava Inferno", Color(0xFFFF4500), Color(0xFFFFD700), isDark = true),
+                    ThemePreview("Ice Crystal", Color(0xFF00BFFF), Color(0xFFE0FFFF), isDark = true),
+                    ThemePreview("Neural Network AI", Color(0xFF1F2833), Color(0xFF66FCF1), isDark = true),
+                    ThemePreview("Holographic Prism", Color(0xFFFFB6C1), Color(0xFF87CEFA), isDark = false),
+                    ThemePreview("Black Hole Singularity", Color(0xFF1A0033), Color(0xFF4B0082), isDark = true),
+                    ThemePreview("Electric Storm", Color(0xFF0000FF), Color(0xFF00FFFF), isDark = true),
+                    ThemePreview("Synthwave Retro", Color(0xFFFF007F), Color(0xFFFFD700), isDark = true),
+                    ThemePreview("Bio-Organic", Color(0xFF11451C), Color(0xFF39FF14), isDark = true)
                 )),
                 ThemeCategory("Patterns", listOf(
                     ThemePreview("Mesh", Color(0xFF8E24AA), type = ThemeType.PATTERN),
@@ -303,8 +343,36 @@ fun ThemeCard(theme: ThemePreview, showBorders: Boolean) {
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (theme.imageUri != null) Color.LightGray else theme.primaryColor)
                 .clickable { 
+                    // Update both old and new keys for maximum compatibility
                     settings.selectedTheme = theme.name
                     settings.backgroundImageUri = theme.imageUri
+                    
+                    // Map display names to the new Theme IDs
+                    val themeId = when(theme.name.lowercase()) {
+                        "light" -> "light"
+                        "dark" -> "dark"
+                        "neon" -> "premium_neon"
+                        "glass" -> "glass"
+                        "spark" -> "spark"
+                        "cyberpunk 2077" -> "cyberpunk"
+                        "aurora borealis" -> "aurora"
+                        "matrix hacker" -> "matrix"
+                        "galaxy deep space" -> "galaxy"
+                        "rgb mechanical" -> "rgb_mechanical"
+                        "quantum flux" -> "quantum_flux"
+                        "liquid metal" -> "liquid_metal"
+                        "lava inferno" -> "lava_inferno"
+                        "ice crystal" -> "ice_crystal"
+                        "neural network ai" -> "neural_network"
+                        "holographic prism" -> "holographic_prism"
+                        "black hole singularity" -> "black_hole"
+                        "electric storm" -> "electric_storm"
+                        "synthwave retro" -> "synthwave"
+                        "bio-organic" -> "bio_organic"
+                        else -> theme.name.lowercase().replace(" ", "_")
+                    }
+                    settings.selectedThemeId = themeId
+                    
                     Toast.makeText(context, "Theme '${theme.name}' applied!", Toast.LENGTH_SHORT).show()
                     // Return to Home to see the keyboard
                     val intent = Intent(context, HomeActivity::class.java)

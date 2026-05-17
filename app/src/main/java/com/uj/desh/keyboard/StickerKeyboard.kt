@@ -25,10 +25,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import coil.compose.AsyncImage
 
-/**
- * Sticker Keyboard View using Stipop API.
- * Improved to show results while typing and fixed theme integration.
- */
+
 @Composable
 fun StickerKeyboard(
     textColor: Color,

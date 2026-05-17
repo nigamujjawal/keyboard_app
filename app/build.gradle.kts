@@ -66,6 +66,9 @@ dependencies {
     implementation("io.coil-kt:coil-gif:2.5.0")
     implementation("com.google.android.gms:play-services-location:21.0.1")
 
+    // Lottie for Premium Effects
+    implementation("com.airbnb.android:lottie-compose:6.3.0")
+
     // CameraX
     implementation(libs.androidx.camera.core)
     implementation(libs.androidx.camera.camera2)

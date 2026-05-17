@@ -6,52 +6,52 @@ import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.runtime.*
-import com.uj.desh.ui.screens.MainActivityScreen
-import com.uj.desh.ui.screens.Step2SelectKeyboardScreen
-import com.uj.desh.ui.screens.KeyboardInfoCompose
-import com.uj.desh.ui.screens.Step3KeyboardReadyScreen
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import com.uj.desh.ui.screens.OnboardingMainScreen
+import com.uj.desh.ui.screens.disposeOnboardingTTS
+import com.uj.desh.ui.theme.DeshTheme
+
+data class KeyboardInfoCompose(
+    val id: String,
+    val label: String,
+    val packageName: String
+)
 
 class MainActivity : ComponentActivity() {
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         setContent {
-            MainActivityContent(
-                onNavigateToHome = {
-                    startActivity(Intent(this@MainActivity, HomeActivity::class.java))
-                    finish()
-                },
-                onOpenKeyboardSettings = {
-                    openKeyboardSettings()
-                },
-                activity = this@MainActivity
-            )
+            DeshTheme {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = Color(0xFF4CAF50)
+                ) {
+                    OnboardingMainScreen(
+                        onOnboardingComplete = {
+                            startActivity(Intent(this@MainActivity, HomeActivity::class.java))
+                            finish()
+                        }
+                    )
+                }
+            }
         }
     }
 
-    override fun onResume() {
-        super.onResume()
+    override fun onDestroy() {
+        // dispose onboarding TTS if initialized
+        try {
+            disposeOnboardingTTS()
+        } catch (e: Exception) {
+            // ignore
+        }
+        super.onDestroy()
     }
 
     fun openKeyboardSettings() {
         startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-    }
-
-    fun setDefaultKeyboard(keyboardId: String) {
-        // Handle setting the default keyboard
-        when {
-            keyboardId.contains("desh", ignoreCase = true) || keyboardId == packageName -> {
-                // Desh keyboard selected - just acknowledge, don't open settings
-            }
-            keyboardId.contains("bobble", ignoreCase = true) -> {
-                // Handle Bobble keyboard
-            }
-            keyboardId.contains("gboard", ignoreCase = true) -> {
-                // Handle Gboard
-            }
-        }
     }
 
     fun isKeyboardEnabled(): Boolean {
@@ -70,8 +70,6 @@ class MainActivity : ComponentActivity() {
             val label = inputMethodInfo.loadLabel(packageManager).toString()
             val packageName = inputMethodInfo.packageName
 
-            android.util.Log.d("KeyboardDetection", "Found keyboard: $label ($packageName)")
-
             keyboards.add(
                 KeyboardInfoCompose(
                     id = packageName,
@@ -82,59 +80,5 @@ class MainActivity : ComponentActivity() {
         }
 
         return keyboards
-    }
-
-    @Suppress("UNUSED")
-    fun checkKeyboardStatus(): Boolean {
-        val inputMethodManager = this.getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-        val inputMethods = inputMethodManager.enabledInputMethodList
-        return inputMethods.any { it.packageName == packageName }
-    }
-}
-
-@Composable
-private fun MainActivityContent(
-    onNavigateToHome: () -> Unit,
-    onOpenKeyboardSettings: () -> Unit,
-    activity: MainActivity
-) {
-    val currentStep = remember { mutableIntStateOf(1) }
-    val enabledKeyboardsList = remember { mutableStateOf(listOf<KeyboardInfoCompose>()) }
-
-    // Initialize step based on keyboard status
-    LaunchedEffect(Unit) {
-        if (activity.isKeyboardEnabled()) {
-            currentStep.intValue = 2
-            enabledKeyboardsList.value = activity.getEnabledKeyboards()
-        } else {
-            currentStep.intValue = 1
-        }
-    }
-
-    val step by currentStep
-    val keyboards by enabledKeyboardsList
-
-    when (step) {
-        1 -> {
-            MainActivityScreen(
-                onActivateClick = onOpenKeyboardSettings
-            )
-        }
-        2 -> {
-            Step2SelectKeyboardScreen(
-                onSelectKeyboard = { keyboardId ->
-                    activity.setDefaultKeyboard(keyboardId)
-                    currentStep.intValue = 3
-                },
-                onSkip = { currentStep.intValue = 3 },
-                enabledKeyboardsInfo = keyboards,
-                onNavigateToStep3 = {currentStep.intValue=3}
-            )
-        }
-        else -> {
-            Step3KeyboardReadyScreen(
-                onDone = onNavigateToHome
-            )
-        }
     }
 }

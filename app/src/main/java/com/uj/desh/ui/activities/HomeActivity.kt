@@ -8,14 +8,13 @@ import android.util.Log
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -79,7 +78,9 @@ class HomeActivity : ComponentActivity() {
 data class LayoutItem(
     val id: String,
     val label: String,
+    val description: String,
     val previewType: PreviewType,
+    val badge: String? = null,
     val isSelected: Boolean = false
 )
 
@@ -88,11 +89,42 @@ enum class PreviewType {
 }
 
 val layoutItems = listOf(
-    LayoutItem("hindi",       "abc → हिंदी",   PreviewType.HINDI,       isSelected = true),
-    LayoutItem("english",     "English",         PreviewType.ENGLISH,     isSelected = false),
-    LayoutItem("handwriting", "Handwriting",     PreviewType.HANDWRITING, isSelected = false),
-    LayoutItem("akshar",      "अक्षर",           PreviewType.AKSHAR,      isSelected = false),
-    LayoutItem("voice",       "Voice typing",    PreviewType.VOICE,       isSelected = false),
+    LayoutItem(
+        id = "hindi",
+        label = "abc → हिंदी",
+        description = "Type phonetically in English and get Hindi suggestions.",
+        previewType = PreviewType.HINDI,
+        badge = "Recommended",
+        isSelected = true
+    ),
+    LayoutItem(
+        id = "english",
+        label = "English",
+        description = "Classic English QWERTY keyboard for fast typing.",
+        previewType = PreviewType.ENGLISH,
+        isSelected = false
+    ),
+    LayoutItem(
+        id = "handwriting",
+        label = "Handwriting",
+        description = "Write in Hindi using your finger and let us recognize it.",
+        previewType = PreviewType.HANDWRITING,
+        isSelected = false
+    ),
+    LayoutItem(
+        id = "akshar",
+        label = "अक्षर",
+        description = "Traditional Hindi keyboard with all Hindi alphabets.",
+        previewType = PreviewType.AKSHAR,
+        isSelected = false
+    ),
+    LayoutItem(
+        id = "voice",
+        label = "Voice typing",
+        description = "Speak in Hindi or English and convert to text.",
+        previewType = PreviewType.VOICE,
+        isSelected = false
+    ),
 )
 
 // ─── Main Screen ─────────────────────────────────────────────────────────────
@@ -106,10 +138,11 @@ fun HomeScreen(
 ) {
     val settings = remember { KeyboardSettings(context) }
     var selectedLayout by remember { mutableStateOf(settings.selectedLayout) }
-    var selectedTab    by remember { mutableStateOf(0) }       // 0=Layouts 1=Themes 2=Settings
+    var selectedTab by remember { mutableStateOf(0) }       // 0=Layouts 1=Themes 2=Settings
     var testInputText by remember { mutableStateOf("") }
 
     val green = Color(0xFF2D7A5E)
+    val lightGreen = Color(0xFFE8F5E9)
 
     Scaffold(
         topBar = {
@@ -118,15 +151,15 @@ fun HomeScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .background(green, RoundedCornerShape(10.dp)),
+                                .size(40.dp)
+                                .background(green, RoundedCornerShape(12.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("अ", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text("अ", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            "Desh Hindi Keyboard",
+                            "Global Keyboard",
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
                             color = Color(0xFF1B1B1B)
@@ -134,8 +167,12 @@ fun HomeScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = {}) { Icon(Icons.Default.HelpOutline, null, tint = Color.Gray) }
-                    IconButton(onClick = {}) { Icon(Icons.Default.MoreVert, null, tint = Color.Gray) }
+                    IconButton(onClick = {}) {
+                        Icon(Icons.Default.HelpOutline, null, tint = Color.Gray, modifier = Modifier.size(24.dp))
+                    }
+                    IconButton(onClick = {}) {
+                        Icon(Icons.Default.MoreVert, null, tint = Color.Gray, modifier = Modifier.size(24.dp))
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
             )
@@ -151,88 +188,155 @@ fun HomeScreen(
                 green = green
             )
         },
-        containerColor = Color(0xFFF5F5F5)
+        containerColor = Color(0xFFFAFAFA)
     ) { padding ->
-        Column(modifier = Modifier.padding(padding)) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            // Welcome Banner
+            item {
+                WelcomeBanner(lightGreen)
+            }
 
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement   = Arrangement.spacedBy(12.dp)
-            ) {
-                // First 4 items
-                items(layoutItems.take(4)) { item ->
-                    val isSelected = selectedLayout.contains(item.label, ignoreCase = true) || selectedLayout == item.id
-                    LayoutCard(
-                        item = item.copy(isSelected = isSelected),
-                        green = green,
-                        onClick = {
-                            selectedLayout = item.label
-                            settings.selectedLayout = item.label
-                        }
+            // Keyboard Layout Section Header
+            item {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Default.Dashboard,
+                            contentDescription = null,
+                            tint = green,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            "Choose Your Keyboard Layout",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF1B1B1B)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "Select the layout that suits your typing style",
+                        fontSize = 13.sp,
+                        color = Color(0xFF999999),
+                        modifier = Modifier.padding(start = 34.dp)
                     )
                 }
+            }
 
-                // Voice typing — spans full width
-                item(span = { GridItemSpan(2) }) {
-                    Column(horizontalAlignment = Alignment.Start, modifier = Modifier.fillMaxWidth()) {
-                        val isVoiceSelected = selectedLayout.contains("Voice", ignoreCase = true)
-                        LayoutCard(
-                            item = layoutItems.last().copy(isSelected = isVoiceSelected),
-                            green = green,
-                            onClick = {
-                                selectedLayout = "Voice typing"
-                                settings.selectedLayout = "Voice typing"
-                            },
-                            modifier = Modifier.width(180.dp)
+            // Layout Cards
+            items(layoutItems) { item ->
+                val isSelected = selectedLayout.contains(item.label, ignoreCase = true) || selectedLayout == item.id
+                LayoutCardHorizontal(
+                    item = item.copy(isSelected = isSelected),
+                    green = green,
+                    onClick = {
+                        selectedLayout = item.label
+                        settings.selectedLayout = item.label
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+
+            // Input Testing Section
+            item {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 16.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    shadowElevation = 4.dp,
+                    color = Color.White
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        OutlinedTextField(
+                            value = testInputText,
+                            onValueChange = { testInputText = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("Tap to see keyboard", color = Color(0xFFCCCCCC)) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = green,
+                                unfocusedBorderColor = Color(0xFFEEEEEE),
+                                focusedContainerColor = Color(0xFFF5F5F5),
+                                unfocusedContainerColor = Color(0xFFF5F5F5)
+                            ),
+                            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp)
                         )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        TextButton(
+                            onClick = {
+                                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                                imm.showInputMethodPicker()
+                            },
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
+                            Text("Switch Input Mode", color = green, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        }
                     }
                 }
             }
 
-            // ── Interactive Section (at the bottom of grid) ──
-            Surface(
-                modifier = Modifier.fillMaxWidth().background(Color.White),
-                shadowElevation = 8.dp
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    OutlinedTextField(
-                        value = testInputText,
-                        onValueChange = { testInputText = it },
-                        modifier = Modifier
-                            .fillMaxWidth(),
-                        placeholder = { Text("Tap to see keyboard", color = Color.Gray) },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = green,
-                            unfocusedBorderColor = Color.LightGray,
-                            focusedContainerColor = Color(0xFFF5F5F5),
-                            unfocusedContainerColor = Color(0xFFF5F5F5)
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    TextButton(
-                        onClick = {
-                            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                            imm.showInputMethodPicker()
-                        },
-                        modifier = Modifier.align(Alignment.End)
-                    ) {
-                        Text("Switch Input Mode", color = green, fontWeight = FontWeight.Bold)
-                    }
-                }
+            // Bottom Spacing
+            item {
+                Spacer(modifier = Modifier.height(20.dp))
             }
         }
     }
 }
 
 @Composable
-fun LayoutCard(
+fun WelcomeBanner(lightGreen: Color) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(12.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = lightGreen,
+        shadowElevation = 2.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .padding(16.dp)
+                .fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Hi, Welcome to Global Keyboard! 👋",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF1B1B1B),
+                    lineHeight = 22.sp
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "Type in Hindi, English, or use Voice typing with ease. Choose your preferred keyboard layout below.",
+                    fontSize = 13.sp,
+                    color = Color(0xFF555555),
+                    lineHeight = 18.sp
+                )
+            }
+            // Keyboard Icon
+            Text(
+                "अ",
+                fontSize = 48.sp,
+                color = Color(0xFF2D7A5E),
+                modifier = Modifier.padding(start = 16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun LayoutCardHorizontal(
     item: LayoutItem,
     green: Color,
     onClick: () -> Unit,
@@ -242,94 +346,148 @@ fun LayoutCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() }
-            .border(
-                width = if (item.isSelected) 2.dp else 1.dp,
-                color  = if (item.isSelected) green else Color(0xFFEEEEEE),
-                shape  = RoundedCornerShape(12.dp)
-            ),
+            .clickable { onClick() },
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)
+        colors = CardDefaults.cardColors(
+            containerColor = if (item.isSelected) green.copy(alpha = 0.05f) else Color.White
+        ),
+        border = BorderStroke(
+            width = if (item.isSelected) 2.dp else 1.dp,
+            color = if (item.isSelected) green else Color(0xFFEEEEEE)
+        )
     ) {
-        Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Preview Section
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(130.dp)
-                    .background(Color(0xFF1A1A1A))
+                    .size(80.dp)
+                    .background(Color(0xFF1A1A1A), RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
             ) {
-                // Real Previews
                 when (item.previewType) {
-                    PreviewType.HINDI -> HindiPreview()
-                    PreviewType.ENGLISH -> EnglishPreview()
-                    PreviewType.HANDWRITING -> HandwritingPreview()
-                    PreviewType.AKSHAR -> AksharPreview()
-                    PreviewType.VOICE -> VoicePreview()
-                }
-
-                if (item.isSelected) {
-                    Box(modifier = Modifier.fillMaxSize().background(green.copy(alpha = 0.2f)))
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(8.dp)
-                            .size(28.dp)
-                            .background(green, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    PreviewType.HINDI -> {
+                        Text("नमस्ते", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
+                    PreviewType.ENGLISH -> {
+                        Text("Hello", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
+                    PreviewType.HANDWRITING -> {
+                        Text("ॐ", fontSize = 28.sp, color = Color(0xFF666666))
+                    }
+                    PreviewType.AKSHAR -> {
+                        Text("अ आ", color = Color.White, fontSize = 12.sp)
+                    }
+                    PreviewType.VOICE -> {
+                        Icon(Icons.Default.Mic, null, tint = Color(0xFF666666), modifier = Modifier.size(36.dp))
                     }
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(if (item.isSelected) green else Color.White)
-                    .padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
+            // Content Section
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = item.label,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1B1B1B)
+                    )
+                    if (item.badge != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = Color(0xFF4CAF50),
+                            modifier = Modifier.padding(0.dp)
+                        ) {
+                            Text(
+                                item.badge!!,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = item.label,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (item.isSelected) Color.White else Color.Black
+                    text = item.description,
+                    fontSize = 12.sp,
+                    color = Color(0xFF777777),
+                    lineHeight = 16.sp
+                )
+            }
+
+            // Selection Indicator
+            if (item.isSelected) {
+                Icon(
+                    Icons.Default.CheckCircle,
+                    null,
+                    tint = green,
+                    modifier = Modifier.size(28.dp)
+                )
+            } else {
+                Icon(
+                    Icons.Default.RadioButtonUnchecked,
+                    null,
+                    tint = Color(0xFFCCCCCC),
+                    modifier = Modifier.size(28.dp)
                 )
             }
         }
     }
 }
 
-// ── Previews ──
-@Composable fun HindiPreview() { Box(Modifier.fillMaxSize()) { Text("नमस्ते", color = Color.White, modifier = Modifier.align(Alignment.Center)) } }
-@Composable fun EnglishPreview() { Box(Modifier.fillMaxSize()) { Text("Hello", color = Color.White, modifier = Modifier.align(Alignment.Center)) } }
-@Composable fun HandwritingPreview() { Box(Modifier.fillMaxSize(), Alignment.Center) { Text("ॐ", fontSize = 32.sp, color = Color.Gray) } }
-@Composable fun AksharPreview() { Box(Modifier.fillMaxSize(), Alignment.Center) { Text("अ आ इ", color = Color.White) } }
-@Composable fun VoicePreview() { Box(Modifier.fillMaxSize(), Alignment.Center) { Icon(Icons.Default.Mic, null, tint = Color.Gray, modifier = Modifier.size(48.dp)) } }
-
 @Composable
 fun HomeBottomNav(selectedTab: Int, onTabSelected: (Int) -> Unit, green: Color) {
-    NavigationBar(containerColor = Color.White) {
+    NavigationBar(
+        containerColor = Color.White
+    ) {
         NavigationBarItem(
             selected = selectedTab == 0,
             onClick = { onTabSelected(0) },
-            icon = { Icon(painterResource(id = R.drawable.ic_keyboard), null) },
-            label = { Text("Layouts") },
-            colors = NavigationBarItemDefaults.colors(selectedIconColor = green, selectedTextColor = green, indicatorColor = green.copy(alpha = 0.1f))
+            icon = { Icon(Icons.Default.Dashboard, null, modifier = Modifier.size(24.dp)) },
+            label = { Text("Layouts", fontSize = 12.sp) },
+            colors = NavigationBarItemDefaults.colors(
+                selectedIconColor = green,
+                selectedTextColor = green,
+                indicatorColor = green.copy(alpha = 0.1f),
+                unselectedIconColor = Color(0xFFBBBBBB),
+                unselectedTextColor = Color(0xFFBBBBBB)
+            )
         )
         NavigationBarItem(
             selected = selectedTab == 1,
             onClick = { onTabSelected(1) },
-            icon = { Icon(Icons.Default.Palette, null) },
-            label = { Text("Themes") },
-            colors = NavigationBarItemDefaults.colors(selectedIconColor = green, selectedTextColor = green, indicatorColor = green.copy(alpha = 0.1f))
+            icon = { Icon(Icons.Default.Palette, null, modifier = Modifier.size(24.dp)) },
+            label = { Text("Themes", fontSize = 12.sp) },
+            colors = NavigationBarItemDefaults.colors(
+                selectedIconColor = green,
+                selectedTextColor = green,
+                indicatorColor = green.copy(alpha = 0.1f),
+                unselectedIconColor = Color(0xFFBBBBBB),
+                unselectedTextColor = Color(0xFFBBBBBB)
+            )
         )
         NavigationBarItem(
             selected = selectedTab == 2,
             onClick = { onTabSelected(2) },
-            icon = { Icon(Icons.Default.Settings, null) },
-            label = { Text("Settings") },
-            colors = NavigationBarItemDefaults.colors(selectedIconColor = green, selectedTextColor = green, indicatorColor = green.copy(alpha = 0.1f))
+            icon = { Icon(Icons.Default.Settings, null, modifier = Modifier.size(24.dp)) },
+            label = { Text("Settings", fontSize = 12.sp) },
+            colors = NavigationBarItemDefaults.colors(
+                selectedIconColor = green,
+                selectedTextColor = green,
+                indicatorColor = green.copy(alpha = 0.1f),
+                unselectedIconColor = Color(0xFFBBBBBB),
+                unselectedTextColor = Color(0xFFBBBBBB)
+            )
         )
     }
 }
@@ -341,8 +499,9 @@ private fun playSuccessAudio(textToSpeech: TextToSpeech?, context: Context) {
             it.setPitch(1.0f)
             it.setSpeechRate(0.9f)
 
-            val text = "देश हिंदी कीबोर्ड का इस्तेमाल आप किसी भी ऐप में कर सकते हैं"
-            it.speak(text, TextToSpeech.QUEUE_FLUSH, null)
+            val text = "Global कीबोर्ड का इस्तेमाल आप किसी भी ऐप में कर सकते हैं"
+            // use 4-arg speak to avoid deprecated overload
+            it.speak(text, TextToSpeech.QUEUE_FLUSH, null, "home_success_utterance")
             Log.d("TTS", "Audio playback started")
         } catch (e: Exception) {
             Log.e("TTS", "Error playing audio: ${e.message}")

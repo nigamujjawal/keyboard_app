@@ -41,22 +41,30 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Brush
+import com.airbnb.lottie.compose.*
 import com.uj.desh.ui.activities.SettingsActivity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.URL
@@ -104,6 +112,11 @@ private val GboardDarkKey      = Color(0xFF3C4043)
 private val GboardDarkFuncKey  = Color(0xFF303134)
 private val GboardTeal         = Color(0xFF4DB6AC)
 private val TextHint           = Color(0xFF80868B)
+
+class RippleData(val offset: Offset, val color: Color, val isRGB: Boolean) {
+    val progress = Animatable(0f)
+}
+
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun DeshKeyboardUIScreen(
@@ -113,8 +126,10 @@ fun DeshKeyboardUIScreen(
     onEnter: () -> Unit,
     suggestions: List<String> = emptyList(),
     onSuggestionClick: (String) -> Unit = {},
+    onGlide: (String) -> Unit = {},
     onCommitContent: (Uri, String, String) -> Unit = { _, _, _ -> },
     onMicClick: () -> Unit = {},
+
     onCreateGifClick: () -> Unit = {},
     onShareLocationClick: () -> Unit = {},
     promotedViewModel: PromotedSuggestionViewModel = remember { PromotedSuggestionViewModel() },
@@ -132,9 +147,12 @@ fun DeshKeyboardUIScreen(
     val context = LocalContext.current
     val view = LocalView.current
     val settings = remember { KeyboardSettings(context) }
+    val themeManager = remember { ThemeManager(context) }
+    val currentTheme = themeManager.currentTheme
+    
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    val suggestionManager = remember { SuggestionManager(context) }
     val handwritingManager = remember { HandwritingManager().apply { initialize() } }
+
     val translationManager = remember { TranslationManager() }
     val voiceViewModel: VoiceViewModel = remember { VoiceViewModel() }
     val fontViewModel: FontViewModel = remember { FontViewModel() }
@@ -152,6 +170,7 @@ fun DeshKeyboardUIScreen(
     var isGridMenu    by remember { mutableStateOf(false) }
     var isNumberPad   by remember { mutableStateOf(false) }
     var showKeyBorders by remember { mutableStateOf(settings.showKeyBorders) }
+    var enableRgbWave by remember { mutableStateOf(settings.enableRgbWave) }
     var activeFeature by remember { mutableStateOf("Main") } // For Stickers, GIF, etc.
     var sourceLang by remember { mutableStateOf(TranslateLanguage.ENGLISH) }
     var targetLang by remember { mutableStateOf(TranslateLanguage.HINDI) }
@@ -214,12 +233,18 @@ fun DeshKeyboardUIScreen(
             }
         }
     }
-    val triggerFeedback = {
+    val triggerFeedback = { key: String ->
         if (settings.vibrateOnKey) {
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         }
         if (settings.soundOnKey) {
-            audioManager.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
+            val sound = when(key) {
+                " " -> AudioManager.FX_KEYPRESS_SPACEBAR
+                "DEL" -> AudioManager.FX_KEYPRESS_DELETE
+                "ENTER" -> AudioManager.FX_KEYPRESS_RETURN
+                else -> AudioManager.FX_KEYPRESS_STANDARD
+            }
+            audioManager.playSoundEffect(sound)
         }
     }
     val cycleLayout = {
@@ -236,33 +261,81 @@ fun DeshKeyboardUIScreen(
             if (key == "selected_theme") selectedTheme = p?.getString(key, "Light") ?: "Light"
             if (key == "background_image_uri") themeUri = p?.getString(key, null)
             if (key == "show_key_borders") showKeyBorders = p?.getBoolean(key, true) ?: true
+            if (key == "enable_rgb_wave") enableRgbWave = p?.getBoolean(key, true) ?: true
         }
         val p = context.getSharedPreferences("keyboard_settings", Context.MODE_PRIVATE)
         p.registerOnSharedPreferenceChangeListener(listener)
         onDispose { p.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    val isDark = selectedTheme.contains("Dark", true) || selectedTheme == "1A1A1A" || selectedTheme == "Blue" || selectedTheme == "Red" || themeUri != null
-    val themeBgColor = when(selectedTheme) {
-        "Dark" -> Color(0xFF1F1F1F)
-        "Pale Green" -> Color(0xFFE8F5E9)
-        "Blue" -> Color(0xFF1565C0)
-        "Red" -> Color(0xFFC62828)
-        else -> Color(0xFFE8EAED)
-    }
-    val themeKeyColor = if (isDark && !selectedTheme.contains("Pale")) GboardDarkKey else GboardLightKey
-    val themeFuncKeyColor = if (isDark && !selectedTheme.contains("Pale")) GboardDarkFuncKey else GboardLightFuncKey
-    val textColor = if (isDark && !selectedTheme.contains("Pale")) Color.White else Color(0xFF202124)
-    Box(modifier = Modifier.fillMaxWidth().background(themeBgColor)) {
+    val isDark = currentTheme.id.contains("dark", true) || currentTheme.id.contains("neon", true)
+    
+    val themeBgColor = currentTheme.colors.mainBg.toComposeColor()
+    val themeKeyColor = currentTheme.colors.keyBg.toComposeColor()
+    val themeFuncKeyColor = currentTheme.colors.funcKeyBg.toComposeColor()
+    val textColor = currentTheme.colors.keyText.toComposeColor()
+
+    val activeRipples = remember { mutableStateListOf<RippleData>() }
+    val coroutineScope = rememberCoroutineScope()
+
+    Box(modifier = Modifier.fillMaxWidth().background(themeBgColor).pointerInput(enableRgbWave) {
+        if (!enableRgbWave) return@pointerInput
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val downChanges = event.changes.filter { it.pressed && !it.previousPressed }
+                for (change in downChanges) {
+                    val offset = change.position
+                    val rgbThemes = listOf("rgb_mechanical", "cyberpunk", "aurora", "quantum_flux", "holographic_prism", "synthwave", "electric_storm", "bio_organic", "lava_inferno", "ice_crystal", "black_hole", "neural_network", "liquid_metal", "matrix", "galaxy")
+                    val isRGB = currentTheme.id in rgbThemes
+                    val rippleColor = if (isRGB) Color.Transparent else (currentTheme.effects?.glowColor?.toComposeColor() ?: currentTheme.colors.accentColor.toComposeColor())
+                    
+                    val ripple = RippleData(offset, rippleColor, isRGB)
+                    activeRipples.add(ripple)
+                    coroutineScope.launch {
+                        ripple.progress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = 800, easing = FastOutSlowInEasing)
+                        )
+                        activeRipples.remove(ripple)
+                    }
+                }
+            }
+        }
+    }) {
         if (themeUri != null) {
             AsyncImage(
                 model = themeUri,
                 contentDescription = null,
-                modifier = Modifier.fillMaxWidth().height(280.dp),
+                modifier = Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop,
                 alpha = 0.8f
             )
         }
-        Column(modifier = Modifier.fillMaxWidth().background(if(themeUri!=null) Color.Transparent else themeBgColor), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        val columnModifier = Modifier.fillMaxWidth().then(
+            if (themeUri != null) Modifier.background(Color.Transparent)
+            else if (currentTheme.background?.isGradient == true) {
+                val colors = currentTheme.background.gradientColors?.map { it.toComposeColor() } ?: listOf(themeBgColor, themeBgColor)
+                val infiniteTransition = rememberInfiniteTransition(label = "bg_gradient")
+                val offset by infiniteTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1000f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(8000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "bg_offset"
+                )
+                Modifier.background(
+                    Brush.linearGradient(
+                        colors = colors,
+                        start = Offset(0f, offset),
+                        end = Offset(1000f, 1000f - offset)
+                    )
+                )
+            }
+            else Modifier.background(themeBgColor)
+        )
+        Column(modifier = columnModifier, verticalArrangement = Arrangement.spacedBy(0.dp)) {
             val safeOnKeyPress = { text: String ->
                 // Tap Guard: If we just committed a Glide Swipe, ignore phantom taps for 150ms
                 val timeSinceGlide = System.currentTimeMillis() - lastGlideCommitTime
@@ -348,7 +421,8 @@ fun DeshKeyboardUIScreen(
                         isNumberPad = false
                     }
                     onMicClick() 
-                }
+                },
+                themeBgColor = if (themeUri != null || currentTheme.background?.isGradient == true) Color.Transparent else themeBgColor
             )
 
             // Font selection strip
@@ -413,12 +487,7 @@ fun DeshKeyboardUIScreen(
                         // Commit glide if it was a significant swipe (2+ chars captured)
                         if (swipedChars.size > 1 && glideTotalDist > 80f) {
                             val rawSwipe = swipedChars.joinToString("")
-                            val matches = suggestionManager.getGlideSuggestions(rawSwipe)
-                            val bestMatch = matches.firstOrNull() ?: rawSwipe
-                            onKeyPress(bestMatch)
-                            // Auto-space after glide word (like Gboard)
-                            onSpace()
-                            lastTypedKey = ""
+                            onGlide(rawSwipe)
                             lastGlideCommitTime = System.currentTimeMillis()
                         }
                         glidePath.clear()
@@ -579,7 +648,7 @@ fun DeshKeyboardUIScreen(
                                 textColor = textColor,
                                 keyColor = themeKeyColor,
                                 funcKeyColor = themeFuncKeyColor,
-                                onFeedback = triggerFeedback,
+                                onFeedback = { triggerFeedback("") },
                                 showBorders = showKeyBorders
                             )
                             "GIFs" -> GifKeyboard(
@@ -594,15 +663,11 @@ fun DeshKeyboardUIScreen(
                                 onCreateGif = onCreateGifClick
                             )
                             "ThemePicker" -> ThemePickerKeyboard(
-                                onThemeSelect = { themeName, imageUri ->
-                                    settings.selectedTheme = themeName
-                                    settings.backgroundImageUri = imageUri
-                                    selectedTheme = themeName
-                                },
+                                themeManager = themeManager,
                                 onBack = { activeFeature = "Main" },
                                 onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
                                 textColor = textColor,
-                                currentTheme = selectedTheme
+                                currentThemeId = currentTheme.id
                             )
                             "Clipboard" -> ClipboardKeyboard(
                                 textColor = textColor,
@@ -637,8 +702,8 @@ fun DeshKeyboardUIScreen(
                             "Symbols" -> SymbolsKeyboard(safeOnKeyPress, stickerAwareDelete, stickerAwareSpace, { isSymbols = false }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, showBorders = showKeyBorders)
                             else -> {
                                 when {
-                                    state.contains("Handwriting", true) -> HandwritingKeyboard(stickerAwareDelete, stickerAwareSpace, stickerAwareEnter, { settings.selectedLayout = "English"; currentLayout = "English" }, handwritingManager, { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, fontViewModel = fontViewModel)
-                                    state.contains("\u0905\u0915\u094D\u0937\u0930", true) -> AksharKeyboard({ txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) }, stickerAwareDelete, stickerAwareSpace, stickerAwareEnter, { isSymbols = true; isEmoji = false }, cycleLayout, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, { isEmoji = true; isSymbols = false }, showBorders = showKeyBorders, fontViewModel = fontViewModel)
+                                    state.contains("Handwriting", true) -> HandwritingKeyboard(stickerAwareDelete, stickerAwareSpace, stickerAwareEnter, { settings.selectedLayout = "English"; currentLayout = "English" }, handwritingManager, { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) }, themeKeyColor, textColor, themeFuncKeyColor, { triggerFeedback("") }, fontViewModel = fontViewModel)
+                                    state.contains("\u0905\u0915\u094D\u0937\u0930", true) -> AksharKeyboard({ txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) }, stickerAwareDelete, stickerAwareSpace, stickerAwareEnter, { isSymbols = true; isEmoji = false }, cycleLayout, themeKeyColor, textColor, themeFuncKeyColor, { k -> triggerFeedback(k) }, { isEmoji = true; isSymbols = false }, showBorders = showKeyBorders, fontViewModel = fontViewModel)
                                     state.contains("English", true) -> EnglishKeyboard(
                                         onKeyPress = { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
                                         isShiftActive = isShiftActive || isCapsLock,
@@ -676,7 +741,9 @@ fun DeshKeyboardUIScreen(
                                         isGlideActive = glidePath.isNotEmpty(),
                                         onEmoji = { isEmoji = true; isSymbols = false },
                                         showBorders = showKeyBorders,
-                                        fontViewModel = fontViewModel
+                                        fontViewModel = fontViewModel,
+                                        glowColor = currentTheme.effects?.glowColor?.toComposeColor(),
+                                        lottieAsset = currentTheme.effects?.lottieAsset
                                     )
                                     else -> HindiKeyboard(
                                         onKeyPress = { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
@@ -715,7 +782,9 @@ fun DeshKeyboardUIScreen(
                                         isGlideActive = glidePath.isNotEmpty(),
                                         onEmoji = { isEmoji = true; isSymbols = false },
                                         showBorders = showKeyBorders,
-                                        fontViewModel = fontViewModel
+                                        fontViewModel = fontViewModel,
+                                        glowColor = currentTheme.effects?.glowColor?.toComposeColor(),
+                                        lottieAsset = currentTheme.effects?.lottieAsset
                                     )
                                 }
                             }
@@ -752,6 +821,47 @@ fun DeshKeyboardUIScreen(
             // This spacer correctly handles the navigation bar gap without double-padding the features
             Spacer(Modifier.navigationBarsPadding())
         }
+        
+        // Full-keyboard Ripple / RGB Wave Overlay
+        if (enableRgbWave && activeRipples.isNotEmpty()) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                activeRipples.forEach { ripple ->
+                    val maxRadius = size.width * 1.5f // Expand beyond screen
+                    val radius = maxRadius * ripple.progress.value
+                    val baseAlpha = 1f - ripple.progress.value
+                    
+                    val brush = if (ripple.isRGB) {
+                        val c1 = currentTheme.colors.accentColor.toComposeColor()
+                        val c2 = currentTheme.effects?.glowColor?.toComposeColor() ?: c1
+                        Brush.radialGradient(
+                            colors = listOf(
+                                c1.copy(alpha = baseAlpha * 0.4f),
+                                c2.copy(alpha = baseAlpha * 0.4f),
+                                Color.Transparent
+                            ),
+                            center = ripple.offset,
+                            radius = radius.coerceAtLeast(1f)
+                        )
+                    } else {
+                        Brush.radialGradient(
+                            colors = listOf(
+                                ripple.color.copy(alpha = baseAlpha * 0.6f),
+                                ripple.color.copy(alpha = baseAlpha * 0.3f),
+                                Color.Transparent
+                            ),
+                            center = ripple.offset,
+                            radius = radius.coerceAtLeast(1f)
+                        )
+                    }
+                    
+                    drawCircle(
+                        brush = brush,
+                        radius = radius,
+                        center = ripple.offset
+                    )
+                }
+            }
+        }
     }
 }
 @OptIn(ExperimentalAnimationApi::class)
@@ -772,7 +882,8 @@ fun GboardDynamicHeader(
     textStickerViewModel: TextStickerViewModel? = null,
     isTextStickerActive: Boolean = false,
     onTextStickerToggle: (Boolean) -> Unit = {},
-    onMic: () -> Unit = {}
+    onMic: () -> Unit = {},
+    themeBgColor: Color = Color.Transparent
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "mic_pulse")
     val micScale by infiniteTransition.animateFloat(
@@ -785,7 +896,7 @@ fun GboardDynamicHeader(
         label = "mic_scale"
     )
 
-    Box(modifier = Modifier.fillMaxWidth().height(48.dp)) {
+    Box(modifier = Modifier.fillMaxWidth().height(48.dp).background(if (themeBgColor.alpha < 0.95f) Color.Transparent else themeBgColor)) {
         val uiContext = LocalContext.current
         AnimatedContent(
             targetState = when {
@@ -1036,16 +1147,16 @@ fun QuickEmojiRow(textColor: Color, onKeyPress: (String) -> Unit, onMoreEmoji: (
     }
 }
 @Composable
-fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShiftChange: (Boolean, Boolean) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, onLanguageSwitch: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, onPos: ((String, LayoutCoordinates) -> Unit)? = null, isGlideActive: Boolean = false, onEmoji: () -> Unit = {}, isCapsLock: Boolean = false, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }) {
+fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShiftChange: (Boolean, Boolean) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, onLanguageSwitch: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: (String) -> Unit, onPos: ((String, LayoutCoordinates) -> Unit)? = null, isGlideActive: Boolean = false, onEmoji: () -> Unit = {}, isCapsLock: Boolean = false, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }, glowColor: Color? = null, lottieAsset: String? = null) {
     val r1 = listOf("q","w","e","r","t","y","u","i","o","p"); val h1 = listOf("1","2","3","4","5","6","7","8","9","0"); val r2 = listOf("a","s","d","f","g","h","j","k","l"); val r3 = listOf("z","x","c","v","b","n","m")
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { r1.forEachIndexed { i, k -> 
             val label = if(isShiftActive) k.uppercase() else k
-            GboardKey(fontViewModel.applyFont(label), h1[i], Modifier.weight(1f), { onKeyPress(label); if(isShiftActive && !isCapsLock) onShiftChange(false, false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
+            GboardKey(fontViewModel.applyFont(label), h1[i], Modifier.weight(1f), { onKeyPress(label); if(isShiftActive && !isCapsLock) onShiftChange(false, false) }, keyColor, textColor, { onFeedback(label) }, onPos, isGlideActive, showBorders = showBorders, glowColor = glowColor) 
         } }
         Row(modifier = Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) { r2.forEach { k -> 
             val label = if(isShiftActive) k.uppercase() else k
-            GboardKey(fontViewModel.applyFont(label), "", Modifier.weight(1f), { onKeyPress(label); if(isShiftActive && !isCapsLock) onShiftChange(false, false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
+            GboardKey(fontViewModel.applyFont(label), "", Modifier.weight(1f), { onKeyPress(label); if(isShiftActive && !isCapsLock) onShiftChange(false, false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders, glowColor = glowColor) 
         } }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             // Updated Shift Key with Triple-State Support (Gboard Style)
@@ -1054,7 +1165,7 @@ fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShif
             
             GboardFuncKey(
                 modifier = Modifier.weight(1.3f), 
-                onClick = { onFeedback(); onShiftChange(!isShiftActive, true) }, 
+                onClick = { onFeedback("SHIFT"); onShiftChange(!isShiftActive, true) }, 
                 bgColor = shiftColor, 
                 showBorders = showBorders
             ) { 
@@ -1072,18 +1183,18 @@ fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShif
             
             r3.forEach { k -> 
                 val label = if(isShiftActive) k.uppercase() else k
-                GboardKey(fontViewModel.applyFont(label), "", Modifier.weight(1f), { onKeyPress(label); if(isShiftActive && !isCapsLock) onShiftChange(false, false) }, keyColor, textColor, onFeedback, onPos, isGlideActive, showBorders = showBorders) 
+                GboardKey(fontViewModel.applyFont(label), "", Modifier.weight(1f), { onKeyPress(label); if(isShiftActive && !isCapsLock) onShiftChange(false, false) }, keyColor, textColor, { onFeedback(label) }, onPos, isGlideActive, showBorders = showBorders, glowColor = glowColor) 
             }
-            GboardFuncKey(Modifier.weight(1.3f), { onFeedback(); onDelete() }, funcKeyColor, true, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor, modifier = Modifier.size(20.dp)) }
+            GboardFuncKey(Modifier.weight(1.3f), { onFeedback("DEL"); onDelete() }, funcKeyColor, true, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor, modifier = Modifier.size(20.dp)) }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             GboardFuncKey(Modifier.weight(1.4f), onSymbols, funcKeyColor, showBorders = showBorders) { Text(fontViewModel.applyFont("?123"), fontSize = 14.sp, color = textColor) }
             GboardFuncKey(Modifier.weight(1f), onEmoji, funcKeyColor, showBorders = showBorders) { Icon(Icons.Default.EmojiEmotions, null, tint = textColor.copy(0.7f), modifier = Modifier.size(20.dp)) }
-            GboardKey("\u0905", "", Modifier.weight(1.2f), onLanguageSwitch, funcKeyColor, textColor, onFeedback, null, isGlideActive, showBorders = showBorders)
-            GboardKey("", fontViewModel.applyFont("space"), Modifier.weight(4f), { onSpace() }, keyColor, textColor, onFeedback, null, isGlideActive, showBorders = showBorders)
-            GboardKey(fontViewModel.applyFont("."), "", Modifier.weight(1f), { onKeyPress(".") }, funcKeyColor, textColor, onFeedback, null, isGlideActive, showBorders = showBorders)
-            GboardFuncKey(Modifier.weight(1.6f), { onFeedback(); onEnter() }, GboardTeal, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.KeyboardReturn, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+            GboardKey("\u0905", "", Modifier.weight(1.2f), { onFeedback("LANG"); onLanguageSwitch() }, funcKeyColor, textColor, { onFeedback("LANG") }, null, isGlideActive, showBorders = showBorders, glowColor = glowColor)
+            GboardKey("", fontViewModel.applyFont("space"), Modifier.weight(4f), { onSpace() }, keyColor, textColor, { onFeedback(" ") }, null, isGlideActive, showBorders = showBorders, glowColor = glowColor)
+            GboardKey(fontViewModel.applyFont("."), "", Modifier.weight(1f), { onKeyPress(".") }, funcKeyColor, textColor, { onFeedback(".") }, null, isGlideActive, showBorders = showBorders, glowColor = glowColor)
+            GboardFuncKey(Modifier.weight(1.6f), { onFeedback("ENTER"); onEnter() }, GboardTeal, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.KeyboardReturn, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
 
         }
     }
@@ -1101,13 +1212,15 @@ fun HindiKeyboard(
     keyColor: Color,
     textColor: Color,
     funcKeyColor: Color,
-    onFeedback: () -> Unit,
+    onFeedback: (String) -> Unit,
     onPos: ((String, LayoutCoordinates) -> Unit)? = null,
     isGlideActive: Boolean = false,
     onEmoji: () -> Unit = {},
     isCapsLock: Boolean = false,
     showBorders: Boolean = true,
-    fontViewModel: FontViewModel = remember { FontViewModel() }
+    fontViewModel: FontViewModel = remember { FontViewModel() },
+    glowColor: Color? = null,
+    lottieAsset: String? = null
 ) {
     EnglishKeyboard(
         onKeyPress = onKeyPress,
@@ -1127,21 +1240,23 @@ fun HindiKeyboard(
         onEmoji = onEmoji,
         isCapsLock = isCapsLock,
         showBorders = showBorders,
-        fontViewModel = fontViewModel
+        fontViewModel = fontViewModel,
+        glowColor = glowColor,
+        lottieAsset = lottieAsset
     )
 }
 @Composable
-fun AksharKeyboard(onKeyPress: (String) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, onLanguageSwitch: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, onEmoji: () -> Unit, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }) {
+fun AksharKeyboard(onKeyPress: (String) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, onLanguageSwitch: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: (String) -> Unit, onEmoji: () -> Unit, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }) {
     val rows = listOf(listOf("\u0905","\u0906","\u0907","\u0908","\u0909","\u090A","\u090F","\u0910","\u0913","\u0914"), listOf("\u0915","\u0916","\u0917","\u0918","\u091A","\u091B","\u091C","\u091D","\u091F","\u0920"), listOf("\u0921","\u0922","\u0924","\u0925","\u0926","\u0927","\u0928","\u092A","\u092B","\u092C"), listOf("\u092D","\u092E","\u092F","\u0930","\u0932","\u0935","\u0936","\u0937","\u0938","\u0939"))
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        rows.forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { row.forEach { k -> GboardKey(fontViewModel.applyFont(k), "", Modifier.weight(1f), { onKeyPress(k) }, keyColor, textColor, onFeedback, showBorders = showBorders) } } }
+        rows.forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { row.forEach { k -> GboardKey(fontViewModel.applyFont(k), "", Modifier.weight(1f), { onKeyPress(k) }, keyColor, textColor, { onFeedback(k) }, showBorders = showBorders) } } }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             GboardFuncKey(Modifier.weight(1.1f), onSymbols, funcKeyColor, showBorders = showBorders) { Text(fontViewModel.applyFont("?123"), fontSize = 14.sp, color = textColor) }
             GboardFuncKey(Modifier.weight(0.9f), onEmoji, funcKeyColor, showBorders = showBorders) { Icon(Icons.Default.EmojiEmotions, null, tint = textColor.copy(0.7f), modifier = Modifier.size(18.dp)) }
-            GboardKey("\u0905", "", Modifier.weight(1.1f), onLanguageSwitch, funcKeyColor, textColor, onFeedback, null, false, showBorders = showBorders)
-            GboardKey("", fontViewModel.applyFont("space"), Modifier.weight(3.5f), { onSpace() }, keyColor, textColor, onFeedback, showBorders = showBorders)
-            GboardFuncKey(Modifier.weight(1.2f), { onFeedback(); onDelete() }, funcKeyColor, true, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor, modifier = Modifier.size(18.dp)) }
-            GboardFuncKey(Modifier.weight(1.4f), { onFeedback(); onEnter() }, GboardTeal, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.KeyboardReturn, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+            GboardKey("\u0905", "", Modifier.weight(1.1f), { onFeedback("LANG"); onLanguageSwitch() }, funcKeyColor, textColor, { onFeedback("LANG") }, null, false, showBorders = showBorders)
+            GboardKey("", fontViewModel.applyFont("space"), Modifier.weight(3.5f), { onSpace() }, keyColor, textColor, { onFeedback(" ") }, showBorders = showBorders)
+            GboardFuncKey(Modifier.weight(1.2f), { onFeedback("DEL"); onDelete() }, funcKeyColor, true, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor, modifier = Modifier.size(18.dp)) }
+            GboardFuncKey(Modifier.weight(1.4f), { onFeedback("ENTER"); onEnter() }, GboardTeal, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.KeyboardReturn, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
         }
     }
 }
@@ -1152,7 +1267,7 @@ fun EmojiKeyboard(
     onBack: () -> Unit,
     textColor: Color,
     funcKeyColor: Color,
-    onFeedback: () -> Unit,
+    onFeedback: (String) -> Unit,
     onDelete: () -> Unit = {},
     fontViewModel: FontViewModel = remember { FontViewModel() },
     recentViewModel: RecentEmojiViewModel? = null
@@ -1180,7 +1295,7 @@ fun EmojiKeyboard(
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
                             .background(if (isSelected) GboardTeal.copy(0.15f) else Color.Transparent)
-                            .clickable { selectedCategory = category; onFeedback() }
+                            .clickable { selectedCategory = category; onFeedback("CAT_$category") }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -1194,7 +1309,7 @@ fun EmojiKeyboard(
             }
             // Close button (Cross)
             IconButton(
-                onClick = { onFeedback(); onBack() },
+                onClick = { onFeedback("CLOSE"); onBack() },
                 modifier = Modifier.size(32.dp)
             ) {
                 Icon(
@@ -1228,7 +1343,7 @@ fun EmojiKeyboard(
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { 
                                 onEmojiPress(emoji)
-                                onFeedback()
+                                onFeedback(emoji)
                                 recentViewModel?.addEmoji(emoji)
                             },
                         contentAlignment = Alignment.Center
@@ -1244,11 +1359,11 @@ fun EmojiKeyboard(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GboardFuncKey(Modifier.weight(1.5f), onBack, funcKeyColor) {
+            GboardFuncKey(Modifier.weight(1.5f), { onFeedback("ABC"); onBack() }, funcKeyColor) {
                 Text(fontViewModel.applyFont("ABC"), fontSize = 14.sp, color = textColor, fontWeight = FontWeight.Bold)
             }
             Box(Modifier.weight(5f)) // Spacer
-            GboardFuncKey(Modifier.weight(1.5f), { onFeedback(); onDelete() }, funcKeyColor, true) {
+            GboardFuncKey(Modifier.weight(1.5f), { onFeedback("DEL"); onDelete() }, funcKeyColor, true) {
                 Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor, modifier = Modifier.size(20.dp))
             }
         }
@@ -1256,18 +1371,18 @@ fun EmojiKeyboard(
     }
 }
 @Composable
-fun SymbolsKeyboard(onKeyPress: (String) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onBack: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: () -> Unit, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }) {
+fun SymbolsKeyboard(onKeyPress: (String) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onBack: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: (String) -> Unit, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }) {
 
     val r1 = listOf("1","2","3","4","5","6","7","8","9","0"); val r2 = listOf("-","/",":",";","(",")","\$","&","@","\""); val r3 = listOf(".","?","!",",","'","*","+","=","_","%")
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { r1.forEach { k -> GboardKey(k, "", Modifier.weight(1f), { onKeyPress(k) }, keyColor, textColor, onFeedback, showBorders = showBorders) } }
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { r2.forEach { k -> GboardKey(k, "", Modifier.weight(1f), { onKeyPress(k) }, keyColor, textColor, onFeedback, showBorders = showBorders) } }
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { r3.forEach { k -> GboardKey(k, "", Modifier.weight(1f), { onKeyPress(k) }, keyColor, textColor, onFeedback, showBorders = showBorders) } }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { r1.forEach { k -> GboardKey(k, "", Modifier.weight(1f), { onKeyPress(k) }, keyColor, textColor, { onFeedback(k) }, showBorders = showBorders) } }
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { r2.forEach { k -> GboardKey(k, "", Modifier.weight(1f), { onKeyPress(k) }, keyColor, textColor, { onFeedback(k) }, showBorders = showBorders) } }
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { r3.forEach { k -> GboardKey(k, "", Modifier.weight(1f), { onKeyPress(k) }, keyColor, textColor, { onFeedback(k) }, showBorders = showBorders) } }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            GboardFuncKey(Modifier.weight(1.4f), { onFeedback(); onBack() }, funcKeyColor, showBorders = showBorders) { Text(fontViewModel.applyFont("ABC"), fontSize = 14.sp, color = textColor) }
-            GboardKey("", fontViewModel.applyFont("space"), Modifier.weight(4.2f), { onSpace() }, keyColor, textColor, onFeedback, showBorders = showBorders)
-            GboardFuncKey(Modifier.weight(1f), { onFeedback(); onBack() }, funcKeyColor, showBorders = showBorders) { Icon(Icons.Default.Close, null, tint = textColor, modifier = Modifier.size(18.dp)) }
-            GboardFuncKey(Modifier.weight(1.4f), { onFeedback(); onDelete() }, funcKeyColor, true, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor) }
+            GboardFuncKey(Modifier.weight(1.4f), { onFeedback("ABC"); onBack() }, funcKeyColor, showBorders = showBorders) { Text(fontViewModel.applyFont("ABC"), fontSize = 14.sp, color = textColor) }
+            GboardKey("", fontViewModel.applyFont("space"), Modifier.weight(4.2f), { onSpace() }, keyColor, textColor, { onFeedback(" ") }, showBorders = showBorders)
+            GboardFuncKey(Modifier.weight(1f), { onFeedback("CLOSE"); onBack() }, funcKeyColor, showBorders = showBorders) { Icon(Icons.Default.Close, null, tint = textColor, modifier = Modifier.size(18.dp)) }
+            GboardFuncKey(Modifier.weight(1.4f), { onFeedback("DEL"); onDelete() }, funcKeyColor, true, showBorders = showBorders) { Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor) }
         }
 
     }
@@ -1282,29 +1397,23 @@ fun GboardKey(
     onClick: () -> Unit,
     bgColor: Color,
     textColor: Color,
-    onFeedback: () -> Unit = {},
+    onFeedback: (String) -> Unit = {},
     onPos: ((String, LayoutCoordinates) -> Unit)? = null,
     isGlideActive: Boolean = false,
-    showBorders: Boolean = true
+    showBorders: Boolean = true,
+    glowColor: Color? = null,
+    lottieAsset: String? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     var isPressed by remember { mutableStateOf(false) }
+    
+    val labelForFeedback = if (text.isNotEmpty()) text else if (hint.isNotEmpty()) hint else ""
 
     // ⚡ FIX: Use rememberUpdatedState so that pointerInput always calls the LATEST
-    // onClick/onFeedback lambdas, even though pointerInput(Unit) only creates the
-    // gesture detector once. Without this, the captured lambda is stale and sends
-    // the wrong (old) key label after shift state changes — the root cause of the
-    // "random capitalization" bug.
+    // onClick/onFeedback lambdas.
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnFeedback by rememberUpdatedState(onFeedback)
 
-    // Minimal, fast animation - deferred to draw phase
-    val animatedAlpha by animateFloatAsState(
-        targetValue = if (isPressed) 0.7f else 1f,
-        animationSpec = tween(durationMillis = 40),
-        label = "key_alpha"
-    )
-    
     Box(
         modifier = modifier
             .height(44.dp)
@@ -1314,14 +1423,28 @@ fun GboardKey(
                 }
             }
             .clip(RoundedCornerShape(4.dp))
-            .graphicsLayer { 
-                alpha = animatedAlpha 
-            }
             .drawBehind {
-                drawRect(bgColor)
+                // Background color with Pressed Highlight
+                val finalBgColor = if (isPressed) {
+                    // Make it slightly darker/lighter based on theme
+                    if (textColor == Color.White) bgColor.copy(alpha = 0.8f) 
+                    else bgColor.copy(alpha = 0.9f)
+                } else bgColor
+                
+                drawRect(finalBgColor)
+                
+                // Premium Glow Effect
+                glowColor?.let { color ->
+                    drawRoundRect(
+                        color = color.copy(alpha = if (isPressed) 0.8f else 0.5f),
+                        style = Stroke(width = 1.5.dp.toPx()),
+                        cornerRadius = CornerRadius(4.dp.toPx())
+                    )
+                }
+
                 if (showBorders) {
                     drawRect(
-                        color = Color.Black.copy(alpha = 0.08f),
+                        color = textColor.copy(alpha = 0.15f),
                         style = Stroke(width = 0.5.dp.toPx())
                     )
                 }
@@ -1330,7 +1453,8 @@ fun GboardKey(
                 detectTapGestures(
                     onPress = {
                         isPressed = true
-                        currentOnFeedback() // Instant feedback on press down
+                        currentOnFeedback(labelForFeedback)
+                        
                         try {
                             awaitRelease()
                         } finally {
@@ -1339,8 +1463,7 @@ fun GboardKey(
                     },
                     onTap = { currentOnClick() }
                 )
-            }
-            .indication(interactionSource, null),
+            },
         contentAlignment = Alignment.Center
     ) {
         // Hint text (like numbers on top row)
@@ -1354,6 +1477,32 @@ fun GboardKey(
         // Main key text
         if (text.isNotEmpty()) {
             Text(text, fontSize = 20.sp, color = textColor)
+        }
+
+        // Premium Lottie Animation Effect
+        if (lottieAsset != null) {
+            val composition by rememberLottieComposition(LottieCompositionSpec.Asset(lottieAsset))
+            val lottieAnimatable = rememberLottieAnimatable()
+            
+            // Trigger animation on press
+            LaunchedEffect(isPressed) {
+                if (isPressed) {
+                    lottieAnimatable.animate(
+                        composition = composition,
+                        iterations = 1,
+                        initialProgress = 0f
+                    )
+                }
+            }
+            
+            // Only show while animating
+            if (lottieAnimatable.progress > 0f && lottieAnimatable.progress < 1f) {
+                LottieAnimation(
+                    composition = composition,
+                    progress = { lottieAnimatable.progress },
+                    modifier = Modifier.fillMaxSize().scale(2f) // Large enough to see clearly
+                )
+            }
         }
 
         // Pop-up Preview (Visual "Pop") — Optimized for zero layout impact
@@ -1411,11 +1560,16 @@ fun GboardFuncKey(
             .height(44.dp)
             .shadow(if (showBorders && !isPressed) 0.2.dp else 0.dp, RoundedCornerShape(4.dp))
             .clip(RoundedCornerShape(4.dp))
-            .graphicsLayer {
-                alpha = if (isPressed) 0.8f else 1f
-            }
             .drawBehind {
                 drawRect(bgColor)
+                if (showBorders) {
+                    val isDarkBg = bgColor.luminance() < 0.5f
+                    val borderColor = if (isDarkBg) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.15f)
+                    drawRect(
+                        color = borderColor,
+                        style = Stroke(width = 0.5.dp.toPx())
+                    )
+                }
             }
             .pointerInput(Unit) {
                 detectTapGestures(
@@ -1954,7 +2108,7 @@ fun NumberPadKeyboard(
                 keys.forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         row.forEach { k ->
-                            GboardKey(k, "", Modifier.weight(1f), { onKeyPress(k) }, keyColor, textColor, onFeedback, showBorders = showBorders)
+                            GboardKey(k, "", Modifier.weight(1f), { onKeyPress(k) }, keyColor, textColor, { _ -> onFeedback() }, showBorders = showBorders)
                         }
                     }
                 }
@@ -1964,7 +2118,7 @@ fun NumberPadKeyboard(
                 GboardFuncKey(Modifier.fillMaxWidth().height(44.dp), onABC, funcKeyColor, showBorders = showBorders, onFeedback = onFeedback) {
                     Text("ABC", fontSize = 14.sp, color = textColor, fontWeight = FontWeight.Bold)
                 }
-                GboardKey(",", "", Modifier.fillMaxWidth().height(44.dp), { onKeyPress(",") }, keyColor, textColor, onFeedback, showBorders = showBorders)
+                GboardKey(",", "", Modifier.fillMaxWidth().height(44.dp), { onKeyPress(",") }, keyColor, textColor, { _ -> onFeedback() }, showBorders = showBorders)
                 GboardFuncKey(Modifier.fillMaxWidth().height(44.dp), onDelete, funcKeyColor, true, showBorders = showBorders, onFeedback = onFeedback) {
                     Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor)
                 }
@@ -2001,14 +2155,13 @@ fun FeaturePlaceholderScreen(
 }
 @Composable
 fun ThemePickerKeyboard(
-    onThemeSelect: (String, String?) -> Unit,
+    themeManager: ThemeManager,
     onBack: () -> Unit,
     onSettings: () -> Unit,
     textColor: Color,
-    currentTheme: String
+    currentThemeId: String
 ) {
-    val green = Color(0xFF2D7A5E)
-    val lightGreen = Color(0xFFE8F5E9)
+    val accentColor = themeManager.currentTheme.colors.accentColor.toComposeColor()
     Column(
         modifier = Modifier.fillMaxWidth().height(280.dp)
     ) {
@@ -2021,7 +2174,7 @@ fun ThemePickerKeyboard(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = textColor.copy(0.6f), modifier = Modifier.size(20.dp))
             }
             Spacer(Modifier.width(8.dp))
-            Text("Themes", color = textColor, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text("Latest Themes", color = textColor, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         }
 
         // Theme Grid
@@ -2032,50 +2185,78 @@ fun ThemePickerKeyboard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            val themes = listOf(
-                Triple("Light", Color(0xFFFFFFFF), null),
-                Triple("Dark", Color(0xFF1B1B1B), null),
-                Triple("Pale Green", Color(0xFFE8F5E9), null),
-                Triple("Blue", Color(0xFFE3F2FD), null),
-                Triple("Red", Color(0xFFFFEBEE), null),
-                Triple("Car", Color.DarkGray, "https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?auto=format&fit=crop&q=80&w=600"),
-                Triple("Bike", Color.DarkGray, "https://images.unsplash.com/photo-1558981403-c5f97cb92ad8?auto=format&fit=crop&q=80&w=600"),
-                Triple("Forest", Color.DarkGray, "https://images.unsplash.com/photo-1441974231531-c6227db76b6e?auto=format&fit=crop&q=80&w=600")
-            )
-
-            items(themes.size) { index ->
-                val (name, color, uri) = themes[index]
-                val isSelected = name == currentTheme
+            items(themeManager.availableThemes.size) { index ->
+                val theme = themeManager.availableThemes[index]
+                val isSelected = theme.id == currentThemeId
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.clickable { onThemeSelect(name, uri) }
+                    modifier = Modifier.clickable { themeManager.selectTheme(theme.id) }
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(55.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(color)
-                            .border(2.dp, if (isSelected) green else Color.Transparent, RoundedCornerShape(8.dp)),
+                            .background(theme.colors.mainBg.toComposeColor())
+                            .border(2.dp, if (isSelected) accentColor else Color.Transparent, RoundedCornerShape(8.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (uri != null) {
-                            AsyncImage(
-                                model = uri,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                        // Background preview
+                        if (theme.background?.isGradient == true) {
+                            val colors = theme.background.gradientColors?.map { it.toComposeColor() } ?: listOf(Color.Gray)
+                            val infiniteTransition = rememberInfiniteTransition(label = "preview_bg_gradient")
+                            val offset by infiniteTransition.animateFloat(
+                                initialValue = 0f,
+                                targetValue = 500f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(4000, easing = LinearEasing),
+                                    repeatMode = RepeatMode.Reverse
+                                ),
+                                label = "preview_bg_offset"
+                            )
+                            Box(
+                                modifier = Modifier.fillMaxSize().background(
+                                    Brush.linearGradient(
+                                        colors = colors,
+                                        start = Offset(0f, offset),
+                                        end = Offset(500f, 500f - offset)
+                                    )
+                                )
                             )
                         }
-                        Text("Aa", color = if (name == "Dark" || uri != null) Color.White else Color.Black, fontWeight = FontWeight.Bold)
+
+                        // Key preview
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp, 20.dp)
+                                .background(theme.colors.keyBg.toComposeColor(), RoundedCornerShape(2.dp))
+                                .border(0.5.dp, textColor.copy(0.1f), RoundedCornerShape(2.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("A", color = theme.colors.keyText.toComposeColor(), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+
+                        if (theme.isPremium) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(4.dp)
+                                    .background(Color(0xFFFFD700), CircleShape)
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            ) {
+                                Icon(Icons.Default.Star, null, tint = Color.Black, modifier = Modifier.size(8.dp))
+                            }
+                        }
+
                         if (isSelected) {
-                            Icon(Icons.Default.CheckCircle, null, tint = green, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(14.dp))
+                            Icon(Icons.Default.CheckCircle, null, tint = accentColor, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(14.dp))
                         }
                     }
-                    Text(name, fontSize = 10.sp, color = textColor.copy(0.6f))
+                    Text(theme.name, fontSize = 10.sp, color = textColor.copy(0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
+
         // Bottom Navbar
         NavigationBar(
             containerColor = Color.White,
@@ -2090,9 +2271,9 @@ fun ThemePickerKeyboard(
             NavigationBarItem(
                 selected = true,
                 onClick = {},
-                icon = { Icon(Icons.Default.Palette, null, tint = green) },
-                label = { Text("Themes", color = green, fontSize = 10.sp) },
-                colors = NavigationBarItemDefaults.colors(selectedIconColor = green, indicatorColor = lightGreen)
+                icon = { Icon(Icons.Default.Palette, null, tint = accentColor) },
+                label = { Text("Themes", color = accentColor, fontSize = 10.sp) },
+                colors = NavigationBarItemDefaults.colors(selectedIconColor = accentColor, indicatorColor = accentColor.copy(0.15f))
             )
             NavigationBarItem(
                 selected = false,
