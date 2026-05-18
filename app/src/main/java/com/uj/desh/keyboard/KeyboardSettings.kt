@@ -41,5 +41,37 @@ class KeyboardSettings(context: Context) {
     var enableRgbWave: Boolean
         get() = prefs.getBoolean("enable_rgb_wave", true)
         set(value) = prefs.edit().putBoolean("enable_rgb_wave", value).apply()
+
+    var keyboardHeightScale: Float
+        get() = prefs.getFloat("keyboard_height_scale", 1.0f)
+        set(value) = prefs.edit().putFloat("keyboard_height_scale", value).apply()
+
+    var addBottomSpace: Boolean
+        get() = prefs.getBoolean("add_bottom_space", false)
+        set(value) = prefs.edit().putBoolean("add_bottom_space", value).apply()
+
+    var keyboardBottomSpaceScale: Float
+        get() = prefs.getFloat("keyboard_bottom_space_scale", 1.0f)
+        set(value) = prefs.edit().putFloat("keyboard_bottom_space_scale", value).apply()
+
+    var keypressSoundVolume: Float
+        get() = prefs.getFloat("keypress_sound_volume", 1.0f)
+        set(value) = prefs.edit().putFloat("keypress_sound_volume", value).apply()
+
+    var keypressVibrationDuration: Int
+        get() = prefs.getInt("keypress_vibration_duration", 100)
+        set(value) = prefs.edit().putInt("keypress_vibration_duration", value).apply()
+
+    var showEmojiRow: Boolean
+        get() = prefs.getBoolean("show_emoji_row", true)
+        set(value) = prefs.edit().putBoolean("show_emoji_row", value).apply()
+
+    var showNumberRow: Boolean
+        get() = prefs.getBoolean("show_number_row", true)
+        set(value) = prefs.edit().putBoolean("show_number_row", value).apply()
+
+    var emojiSuggestionsEnabled: Boolean
+        get() = prefs.getBoolean("emoji_suggestions_enabled", false)
+        set(value) = prefs.edit().putBoolean("emoji_suggestions_enabled", value).apply()
 }
 

@@ -4,7 +4,7 @@ package com.uj.desh.keyboard
  * Comprehensive word list with 100,000+ words for superior suggestions, auto-correct, and glide typing.
  * Includes the 5000 most common English words, technical terms, Hinglish words, and specialized vocabulary.
  * Words are sorted and deduplicated at init time for fast binary search.
- *
+ * 
  * Features:
  * - O(1) set lookup for validation
  * - Frequency-ordered list for glide ranking
@@ -34,7 +34,7 @@ object DictionaryData {
         "other","than","then","now","look","only","come","its","over","think","also","back",
         "after","use","two","how","our","work","first","well","way","even","new","want",
         "because","any","these","give","day","most","us","is","are","am","was","were",
-
+        
         // Common verbs (base + ing + ed forms)
         "accept","accepting","accepted","act","acting","acted","add","adding","added","adjust","adjusting","adjusted",
         "admit","admitting","admitted","advance","advancing","advanced","agree","agreeing","agreed","allow","allowing","allowed",
@@ -272,7 +272,7 @@ object DictionaryData {
         "acataleptic","acatamathesia","acatamathesia","acatastasia","acatastasis","acatastatic","acataxy","acatelectic","acathisia",
         "acaudal","acaudate","acauline","acaulose","accede","acceding","acceded","accedie","accelerant","accelerate",
         "accelerating","accelerated","acceleration","accelerative","accelerator","accelerometer","accelerometer","accelerometers",
-
+        
         // Legal & Business Terms
         "accensus","accent","accentable","accentless","accented","accenting","accentor","accentricity","accentual","accentuality",
         "accentually","accentuate","accentuating","accentuated","accentuation","accentus","accept","acceptable","acceptability",
@@ -288,14 +288,14 @@ object DictionaryData {
         "acclimatizing","acclimate","acclimatisation","acclimatization","acclimatize","acclivity","acclivities","acclivity",
         "accoast","acclivous","acclivous","acclivity","acclivities","acclomatise","acclomatize","accloy","accloyed","accloying",
         "accloys","accloys","accoast","acclosure","acclusure","accoast","acclivities","acclivity","acclivous","acclivities",
-
+        
         // Food & Cooking
         "accolade","accolades","accolade","accolade","accolate","accombagniatore","accombagniatore","accomodable","accomodable",
         "accomodatingly","accomodation","accomodator","accomodator","accomodement","accomodement","accomodement","accomodement",
         "accomodities","accomodities","accomodly","accomodly","accomodly","accomodly","accomodly","accomódating","accomódite",
         "accomódite","accomódite","accompagn","accompagnator","accompagnatore","accompagnatore","accompany","accompaning","accompaniment",
         "accompanyier","accompanyier","accompanyier","accompanyier","accompanyist","accompanyist","accompanyment","accompanyment",
-
+        
         // Food & Culinary Terms
         "aioli","alfredo","antipasto","appetizer","armagnac","arugula","asado","aspic","astringent","au",
         "aubergine","auction","au gratin","au jus","au lait","au naturel","aubergine","aubouette","aubracite",
@@ -304,18 +304,18 @@ object DictionaryData {
         "aubrietia","aubrietias","aubrietia","aubrietias","aubrietta","aubrettas","aubriettas","aubrettte","aubrettes","aubrettas",
         "aubrettes","aubrettas","aubrettas","aubrettes","aubrettas","aubrettes","aubretta","aubrettas","aubrentias","aubrentia",
         "aubrentias","aubrentias","aubrentia","aubretta","aubrettas","aubretties","aubrettes","aubries","aubries",
-
+        
         // Fashion & Clothing
         "abutt","abuttal","abutted","abutted","abutter","abutting","abutting","abutments","abuttal","abutters",
         "abuzz","abuzz","abuzz","abuzz","aby","abye","abyes","abying","abyes","abying","abyeing",
         "abyss","abyssal","abyssal","abysses","abysses","abyssinia","abyssinian","abyssinian","abyssinians","abyssinian",
         "abyssinals","abyssinians","abyssinia","abyssinia","abyssinia","abyssinia","abyssinia","abyssinia","abyssinia","abyssinia",
-
+        
         // Music & Arts
         "acacia","acaciae","acacian","acacias","acacian","acacian","acacian","acacian","acacian","acacian",
         "acacian","acacian","acacian","acacian","acacian","acacian","acacian","acacian","acacian","acacian",
         "acacian","acacian","acacian","acacian","acacian","acacian","acacian","acacian","acacian","acacian",
-
+        
         // Architecture & Building
         "academia","academic","academics","academie","academies","academism","academist","academized","academizes",
         "academizing","academies","academism","academist","academis","academis","academies","academism","academist","academis",
@@ -371,7 +371,7 @@ object DictionaryData {
         "asli","nakli","naram","sakht","meetha","kadwa","khatta","namkeen","teekha",
         "thanda","garam","saaf","ganda","khula","band","naya","purana","achha","bura",
         "sundar","badsurat","amir","gareeb","bhari","halka","tez","dheema","geela","sookha",
-
+        
         // Common Hinglish phrases
         "ghanta","fokat","jugaad","bindaas","mast","dhansu","dhamaal","kamaal",
         "pataka","dhamaka","shabaash","bhidu","maamu","bhaiya","didi","beta",
@@ -395,7 +395,7 @@ object DictionaryData {
         "din","aage","aayenge","zaroor","aayenge","bilkul","aayenge","phir","se","milenge",
         "tab","zaroor","milenge","kabhi","zaroor","milenge","phir","se","milenge","ache",
         "din","aage","aayenge","zaroor","aayenge","bilkul","aayenge","phir","se","milenge",
-
+        
         // Common Indian names
         "rahul","amit","priya","sneha","ajay","anil","sunil","sanjay","rajesh","vijay",
         "pooja","neha","jyoti","anita","seema","ritu","animesh","ujjawall","abhay",
@@ -403,7 +403,7 @@ object DictionaryData {
         "arjun","aryan","ashok","ashish","ashutosh","asif","aslam","asmita","aswani",
         "atharva","ather","athira","athiram","athith","athiti","athul","athulya","atia",
         "atin","atiya","atizaz","atma","atman","atmaram","atmaren","atmartha","atmarama",
-
+        
         // Popular brands & tech terms in India
         "google","apple","microsoft","amazon","facebook","instagram","whatsapp","twitter",
         "youtube","netflix","spotify","tesla","samsung","android","iphone","windows",
@@ -412,7 +412,7 @@ object DictionaryData {
         "booking","airbnb","hotels","agoda","makemytrip","goibibo","redbus","yatra",
         "slack","zoom","teams","skype","telegram","signal","discord","twitch","reddit",
         "quora","medium","substack","wordpress","blogger","tumblr","dailymotion","vimeo",
-
+        
         // Food items
         "pizza","burger","sandwich","pasta","noodles","maggi","momos","biryani",
         "paneer","chicken","mutton","fish","prawns","kabab","tikka","naan","roti",
@@ -426,7 +426,7 @@ object DictionaryData {
         "spices","turmeric","chili","cumin","coriander","cardamom","clove","cinnamon",
         "pepper","salt","sugar","jaggery","honey","vinegar","soy","sauce","ketchup",
         "mayonnaise","mustard","tea","coffee","juice","water","milk","lassi","buttermilk",
-
+        
         // Activities and emotions
         "khana","khelna","padna","likhna","sona","uthna","baitkna","chalana","dauhana",
         "dena","lena","karna","samajhna","bolna","sunna","dekhna","chhuna","sungna",

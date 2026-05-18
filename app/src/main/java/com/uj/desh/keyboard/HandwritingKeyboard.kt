@@ -95,10 +95,27 @@ fun HandwritingKeyboard(
         }
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val settings = remember(context) { KeyboardSettings(context) }
+    var heightScale by remember { mutableStateOf(settings.keyboardHeightScale) }
+    
+    DisposableEffect(context) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+            if (key == "keyboard_height_scale") {
+                heightScale = p?.getFloat(key, 1.0f) ?: 1.0f
+            }
+        }
+        val prefs = context.getSharedPreferences("keyboard_settings", android.content.Context.MODE_PRIVATE)
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    val finalHeight = remember(heightScale) { (280 * heightScale).dp }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(280.dp),
+            .height(finalHeight),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         // ═══════════════════════════════════════════════════════════════

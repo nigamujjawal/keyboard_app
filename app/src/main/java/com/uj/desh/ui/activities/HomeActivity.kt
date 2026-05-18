@@ -155,7 +155,7 @@ fun HomeScreen(
                                 .background(green, RoundedCornerShape(12.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("अ", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text("G", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
@@ -326,7 +326,7 @@ fun WelcomeBanner(lightGreen: Color) {
             }
             // Keyboard Icon
             Text(
-                "अ",
+                "G",
                 fontSize = 48.sp,
                 color = Color(0xFF2D7A5E),
                 modifier = Modifier.padding(start = 16.dp)

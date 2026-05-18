@@ -309,7 +309,7 @@ fun Step1Screen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     KeyboardListItem(
-                        title = "Desh Hindi Keyboard",
+                        title = "Global Keyboard",
                         subtitle = "हिंदी",
                         isEnabled = false
                     )
@@ -551,10 +551,10 @@ fun Step2Screen(
                             modifier = Modifier.padding(bottom = 16.dp)
                         )
 
-                        // Desh Hindi Keyboard Option
+                        // Global Keyboard Option
                         SelectableKeyboardOptionLight(
                             label = "हिंदी",
-                            title = "Desh Hindi Keyboard",
+                            title = "Global Keyboard",
                             isSelected = false
                         )
 
@@ -569,10 +569,10 @@ fun Step2Screen(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Desh Option
+                        // Global Option
                         SelectableKeyboardOptionLight(
                             label = "English (United States)",
-                            title = "desh",
+                            title = "Global Keyboard",
                             isSelected = false
                         )
 

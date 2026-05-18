@@ -53,6 +53,21 @@
             android:label="Themes"
             android:theme="@style/Theme.Desh" />
         <activity
+            android:name=".ui.activities.KeyboardHeightActivity"
+            android:exported="false"
+            android:label="Keyboard height"
+            android:theme="@style/Theme.Desh" />
+        <activity
+            android:name=".ui.activities.SoundVibrationActivity"
+            android:exported="false"
+            android:label="Sound &amp; vibration"
+            android:theme="@style/Theme.Desh" />
+        <activity
+            android:name=".ui.activities.EmojiNumberSettingsActivity"
+            android:exported="false"
+            android:label="Emojis, numbers &amp; symbols"
+            android:theme="@style/Theme.Desh" />
+        <activity
             android:name=".ui.activities.KeyboardLayoutActivity"
             android:exported="false"
             android:label="Keyboard Layouts"
@@ -60,7 +75,7 @@
         <activity
             android:name=".ui.activities.HomeActivity"
             android:exported="false"
-            android:label="Desh Hindi Keyboard"
+            android:label="Global Keyboard"
             android:theme="@style/Theme.Desh" />
         <activity
             android:name=".keyboard.GifCaptureActivity"

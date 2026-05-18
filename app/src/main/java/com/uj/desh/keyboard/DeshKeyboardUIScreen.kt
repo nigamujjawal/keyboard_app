@@ -171,6 +171,12 @@ fun DeshKeyboardUIScreen(
     var isNumberPad   by remember { mutableStateOf(false) }
     var showKeyBorders by remember { mutableStateOf(settings.showKeyBorders) }
     var enableRgbWave by remember { mutableStateOf(settings.enableRgbWave) }
+    var heightScale by remember { mutableStateOf(settings.keyboardHeightScale) }
+    var addBottomSpace by remember { mutableStateOf(settings.addBottomSpace) }
+    var bottomSpaceScale by remember { mutableStateOf(settings.keyboardBottomSpaceScale) }
+    var showEmojiRow by remember { mutableStateOf(settings.showEmojiRow) }
+    var showNumberRow by remember { mutableStateOf(settings.showNumberRow) }
+    var emojiSuggestionsEnabled by remember { mutableStateOf(settings.emojiSuggestionsEnabled) }
     var activeFeature by remember { mutableStateOf("Main") } // For Stickers, GIF, etc.
     var sourceLang by remember { mutableStateOf(TranslateLanguage.ENGLISH) }
     var targetLang by remember { mutableStateOf(TranslateLanguage.HINDI) }
@@ -235,7 +241,22 @@ fun DeshKeyboardUIScreen(
     }
     val triggerFeedback = { key: String ->
         if (settings.vibrateOnKey) {
-            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            try {
+                val vibrator = context.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+                if (vibrator != null && vibrator.hasVibrator()) {
+                    val duration = settings.keypressVibrationDuration.toLong()
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                        vibrator.vibrate(android.os.VibrationEffect.createOneShot(duration, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        vibrator.vibrate(duration)
+                    }
+                } else {
+                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                }
+            } catch (e: Exception) {
+                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            }
         }
         if (settings.soundOnKey) {
             val sound = when(key) {
@@ -244,7 +265,7 @@ fun DeshKeyboardUIScreen(
                 "ENTER" -> AudioManager.FX_KEYPRESS_RETURN
                 else -> AudioManager.FX_KEYPRESS_STANDARD
             }
-            audioManager.playSoundEffect(sound)
+            audioManager.playSoundEffect(sound, settings.keypressSoundVolume)
         }
     }
     val cycleLayout = {
@@ -256,12 +277,18 @@ fun DeshKeyboardUIScreen(
         settings.selectedLayout = next; currentLayout = next 
     }
     DisposableEffect(Unit) {
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { p: SharedPreferences?, key: String? ->
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p: android.content.SharedPreferences?, key: String? ->
             if (key == "selected_layout") currentLayout = p?.getString(key, "English") ?: "English"
             if (key == "selected_theme") selectedTheme = p?.getString(key, "Light") ?: "Light"
             if (key == "background_image_uri") themeUri = p?.getString(key, null)
             if (key == "show_key_borders") showKeyBorders = p?.getBoolean(key, true) ?: true
             if (key == "enable_rgb_wave") enableRgbWave = p?.getBoolean(key, true) ?: true
+            if (key == "keyboard_height_scale") heightScale = p?.getFloat(key, 1.0f) ?: 1.0f
+            if (key == "add_bottom_space") addBottomSpace = p?.getBoolean(key, false) ?: false
+            if (key == "keyboard_bottom_space_scale") bottomSpaceScale = p?.getFloat(key, 1.0f) ?: 1.0f
+            if (key == "show_emoji_row") showEmojiRow = p?.getBoolean(key, true) ?: true
+            if (key == "show_number_row") showNumberRow = p?.getBoolean(key, true) ?: true
+            if (key == "emoji_suggestions_enabled") emojiSuggestionsEnabled = p?.getBoolean(key, false) ?: false
         }
         val p = context.getSharedPreferences("keyboard_settings", Context.MODE_PRIVATE)
         p.registerOnSharedPreferenceChangeListener(listener)
@@ -446,9 +473,23 @@ fun DeshKeyboardUIScreen(
 
             // Hide Emoji Row when an active sub-feature is being used to save space
             if (activeFeature == "Main" && !isGridMenu && !isNumberPad && !isEmoji && !isSymbols) {
-                QuickEmojiRow(textColor, onKeyPress, onMoreEmoji = { 
-                    isEmoji = true; isSymbols = false; isGridMenu = false; isNumberPad = false; activeFeature = "Main" 
-                })
+                if (showEmojiRow) {
+                    QuickEmojiRow(textColor, onKeyPress, onMoreEmoji = { 
+                        isEmoji = true; isSymbols = false; isGridMenu = false; isNumberPad = false; activeFeature = "Main" 
+                    })
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+                if (showNumberRow) {
+                    NumberRow(
+                        textColor = textColor,
+                        keyColor = themeKeyColor,
+                        onKeyPress = onKeyPress,
+                        onFeedback = triggerFeedback,
+                        showBorders = showKeyBorders,
+                        fontViewModel = fontViewModel
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
             }
 
             Box(modifier = Modifier.padding(horizontal = 4.dp).pointerInput(Unit) {
@@ -555,7 +596,8 @@ fun DeshKeyboardUIScreen(
                                     } else {
                                         translationInput += k
                                     }
-                                }
+                                },
+                                heightScale = heightScale
                             )
                             "Stickers" -> StickerKeyboard(
                                 textColor = textColor,
@@ -620,7 +662,8 @@ fun DeshKeyboardUIScreen(
                                     currentLayout = layout
                                 },
                                 textColor = textColor,
-                                currentLayout = currentLayout
+                                currentLayout = currentLayout,
+                                heightScale = heightScale
                             )
                             "Voice" -> VoiceRow(
                                 voiceViewModel = voiceViewModel,
@@ -638,7 +681,8 @@ fun DeshKeyboardUIScreen(
                                         currentLayout = "English"
                                         settings.selectedLayout = "English"
                                     }
-                                }
+                                },
+                                heightScale = heightScale
                             )
                             "NumberPad" -> NumberPadKeyboard(
                                 onKeyPress = onKeyPress,
@@ -660,14 +704,16 @@ fun DeshKeyboardUIScreen(
                                 },
                                 onBack = { activeFeature = "Main" },
                                 imageLoader = gifImageLoader,
-                                onCreateGif = onCreateGifClick
+                                onCreateGif = onCreateGifClick,
+                                heightScale = heightScale
                             )
                             "ThemePicker" -> ThemePickerKeyboard(
                                 themeManager = themeManager,
                                 onBack = { activeFeature = "Main" },
                                 onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
                                 textColor = textColor,
-                                currentThemeId = currentTheme.id
+                                currentThemeId = currentTheme.id,
+                                heightScale = heightScale
                             )
                             "Clipboard" -> ClipboardKeyboard(
                                 textColor = textColor,
@@ -675,7 +721,8 @@ fun DeshKeyboardUIScreen(
                                 onBack = { activeFeature = "Main" },
                                 context = context,
                                 funcKeyColor = themeFuncKeyColor,
-                                viewModel = clipboardHistoryViewModel
+                                viewModel = clipboardHistoryViewModel,
+                                heightScale = heightScale
                             )
                             "Emoji" -> EmojiKeyboard(
                                 onEmojiPress = safeOnKeyPress,
@@ -685,19 +732,22 @@ fun DeshKeyboardUIScreen(
                                 textColor = textColor,
                                 onFeedback = triggerFeedback,
                                 fontViewModel = fontViewModel,
-                                recentViewModel = recentEmojiViewModel
+                                recentViewModel = recentEmojiViewModel,
+                                heightScale = heightScale
                             )
                             "Shayari" -> ShayariKeyboard(
                                 onShayariClick = { safeOnKeyPress(it); activeFeature = "Main" },
                                 onBack = { activeFeature = "Main" },
                                 textColor = textColor,
-                                viewModel = shayariViewModel
+                                viewModel = shayariViewModel,
+                                heightScale = heightScale
                             )
                             "Jokes" -> JokesKeyboard(
                                 onJokeClick = { safeOnKeyPress(it); activeFeature = "Main" },
                                 onBack = { activeFeature = "Main" },
                                 textColor = textColor,
-                                viewModel = jokesViewModel
+                                viewModel = jokesViewModel,
+                                heightScale = heightScale
                             )
                             "Symbols" -> SymbolsKeyboard(safeOnKeyPress, stickerAwareDelete, stickerAwareSpace, { isSymbols = false }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, showBorders = showKeyBorders)
                             else -> {
@@ -817,6 +867,9 @@ fun DeshKeyboardUIScreen(
                         // Logic moved to drawWithCache for better performance
                     }
                 }
+            }
+            if (addBottomSpace) {
+                Spacer(modifier = Modifier.height((16 * bottomSpaceScale).dp))
             }
             // This spacer correctly handles the navigation bar gap without double-padding the features
             Spacer(Modifier.navigationBarsPadding())
@@ -1147,6 +1200,40 @@ fun QuickEmojiRow(textColor: Color, onKeyPress: (String) -> Unit, onMoreEmoji: (
     }
 }
 @Composable
+fun NumberRow(
+    textColor: Color,
+    keyColor: Color,
+    onKeyPress: (String) -> Unit,
+    onFeedback: (String) -> Unit,
+    showBorders: Boolean = true,
+    fontViewModel: FontViewModel = remember { FontViewModel() }
+) {
+    val numbers = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+    val hints = listOf("१", "२", "३", "४", "५", "६", "७", "८", "९", "०")
+    
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        numbers.forEachIndexed { i, num ->
+            GboardKey(
+                text = fontViewModel.applyFont(num),
+                hint = hints[i],
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    onKeyPress(num)
+                    onFeedback(num)
+                },
+                bgColor = keyColor,
+                textColor = textColor,
+                onFeedback = onFeedback,
+                showBorders = showBorders
+            )
+        }
+    }
+}
+
+@Composable
 fun EnglishKeyboard(onKeyPress: (String) -> Unit, isShiftActive: Boolean, onShiftChange: (Boolean, Boolean) -> Unit, onDelete: () -> Unit, onSpace: () -> Unit, onEnter: () -> Unit, onSymbols: () -> Unit, onLanguageSwitch: () -> Unit, keyColor: Color, textColor: Color, funcKeyColor: Color, onFeedback: (String) -> Unit, onPos: ((String, LayoutCoordinates) -> Unit)? = null, isGlideActive: Boolean = false, onEmoji: () -> Unit = {}, isCapsLock: Boolean = false, showBorders: Boolean = true, fontViewModel: FontViewModel = remember { FontViewModel() }, glowColor: Color? = null, lottieAsset: String? = null) {
     val r1 = listOf("q","w","e","r","t","y","u","i","o","p"); val h1 = listOf("1","2","3","4","5","6","7","8","9","0"); val r2 = listOf("a","s","d","f","g","h","j","k","l"); val r3 = listOf("z","x","c","v","b","n","m")
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1270,7 +1357,8 @@ fun EmojiKeyboard(
     onFeedback: (String) -> Unit,
     onDelete: () -> Unit = {},
     fontViewModel: FontViewModel = remember { FontViewModel() },
-    recentViewModel: RecentEmojiViewModel? = null
+    recentViewModel: RecentEmojiViewModel? = null,
+    heightScale: Float = 1.0f
 ) {
     var selectedCategory by remember { mutableStateOf("Recent") }
 
@@ -1280,7 +1368,7 @@ fun EmojiKeyboard(
         list
     }
 
-    Column(modifier = Modifier.fillMaxWidth().height(280.dp).padding(4.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().height((280 * heightScale).dp).padding(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1414,9 +1502,26 @@ fun GboardKey(
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnFeedback by rememberUpdatedState(onFeedback)
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val settings = remember(context) { KeyboardSettings(context) }
+    var heightScale by remember { mutableStateOf(settings.keyboardHeightScale) }
+    
+    DisposableEffect(context) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+            if (key == "keyboard_height_scale") {
+                heightScale = p?.getFloat(key, 1.0f) ?: 1.0f
+            }
+        }
+        val prefs = context.getSharedPreferences("keyboard_settings", Context.MODE_PRIVATE)
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    val finalKeyHeight = remember(heightScale) { (44 * heightScale).dp }
+
     Box(
         modifier = modifier
-            .height(44.dp)
+            .height(finalKeyHeight)
             .onGloballyPositioned { coords ->
                 if (onPos != null && text.isNotEmpty()) {
                     onPos(if (text.length == 1) text.lowercase() else text, coords)
@@ -1555,9 +1660,26 @@ fun GboardFuncKey(
         } 
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val settings = remember(context) { KeyboardSettings(context) }
+    var heightScale by remember { mutableStateOf(settings.keyboardHeightScale) }
+    
+    DisposableEffect(context) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+            if (key == "keyboard_height_scale") {
+                heightScale = p?.getFloat(key, 1.0f) ?: 1.0f
+            }
+        }
+        val prefs = context.getSharedPreferences("keyboard_settings", Context.MODE_PRIVATE)
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    val finalKeyHeight = remember(heightScale) { (44 * heightScale).dp }
+
     Box(
         modifier = modifier
-            .height(44.dp)
+            .height(finalKeyHeight)
             .shadow(if (showBorders && !isPressed) 0.2.dp else 0.dp, RoundedCornerShape(4.dp))
             .clip(RoundedCornerShape(4.dp))
             .drawBehind {
@@ -1600,12 +1722,13 @@ fun TranslationKeyboard(
     onInsert: () -> Unit,
     textColor: Color,
     themeBgColor: Color,
-    onKeyPress: (String) -> Unit
+    onKeyPress: (String) -> Unit,
+    heightScale: Float = 1.0f
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(280.dp) // Optimized height
+            .height((280 * heightScale).dp) // Optimized height
             .background(themeBgColor)
             .padding(4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -1696,12 +1819,13 @@ fun GridMenuKeyboard(
     onSectionSelect: (String) -> Unit,
     onLayoutSelect: (String) -> Unit,
     textColor: Color,
-    currentLayout: String
+    currentLayout: String,
+    heightScale: Float = 1.0f
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(280.dp)
+            .height((280 * heightScale).dp)
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -1821,7 +1945,13 @@ fun GridMenuKeyboard(
 }
 
 @Composable
-fun ShayariKeyboard(onShayariClick: (String) -> Unit, onBack: () -> Unit, textColor: Color, viewModel: ShayariViewModel) {
+fun ShayariKeyboard(
+    onShayariClick: (String) -> Unit,
+    onBack: () -> Unit,
+    textColor: Color,
+    viewModel: ShayariViewModel,
+    heightScale: Float = 1.0f
+) {
     val shayariData = mapOf(
         "Love" to listOf(
             "नसीब में कुछ रिश्ते अजब होते है,\nजो दिल को छू ले वो लोग भी गजब होते है।",
@@ -1859,7 +1989,7 @@ fun ShayariKeyboard(onShayariClick: (String) -> Unit, onBack: () -> Unit, textCo
 
     var selectedCategory by remember { mutableStateOf(shayariData.keys.first()) }
 
-    Column(modifier = Modifier.fillMaxWidth().height(280.dp).padding(12.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().height((280 * heightScale).dp).padding(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1968,7 +2098,13 @@ fun ShayariKeyboard(onShayariClick: (String) -> Unit, onBack: () -> Unit, textCo
 }
 
 @Composable
-fun JokesKeyboard(onJokeClick: (String) -> Unit, onBack: () -> Unit, textColor: Color, viewModel: JokesViewModel) {
+fun JokesKeyboard(
+    onJokeClick: (String) -> Unit,
+    onBack: () -> Unit,
+    textColor: Color,
+    viewModel: JokesViewModel,
+    heightScale: Float = 1.0f
+) {
     val jokesData = mapOf(
         "Teacher-Student" to listOf(
             "टीचर: बताओ, सबसे ज्यादा नशा किसमें होता है?\nछात्र: किताबों में!\nटीचर: वो कैसे?\nछात्र: खोलते ही नींद आ जाती है!",
@@ -1990,7 +2126,7 @@ fun JokesKeyboard(onJokeClick: (String) -> Unit, onBack: () -> Unit, textColor: 
 
     var selectedCategory by remember { mutableStateOf(jokesData.keys.first()) }
 
-    Column(modifier = Modifier.fillMaxWidth().height(280.dp).padding(12.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().height((280 * heightScale).dp).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack, 
@@ -2159,11 +2295,12 @@ fun ThemePickerKeyboard(
     onBack: () -> Unit,
     onSettings: () -> Unit,
     textColor: Color,
-    currentThemeId: String
+    currentThemeId: String,
+    heightScale: Float = 1.0f
 ) {
     val accentColor = themeManager.currentTheme.colors.accentColor.toComposeColor()
     Column(
-        modifier = Modifier.fillMaxWidth().height(280.dp)
+        modifier = Modifier.fillMaxWidth().height((280 * heightScale).dp)
     ) {
         // Header
         Row(
@@ -2291,12 +2428,13 @@ fun ClipboardKeyboard(
     onBack: () -> Unit,
     context: Context,
     funcKeyColor: Color,
-    viewModel: ClipboardHistoryViewModel? = null
+    viewModel: ClipboardHistoryViewModel? = null,
+    heightScale: Float = 1.0f
 ) {
     // History list from ViewModel
     val items = viewModel?.history ?: remember { mutableStateListOf<String>() }
 
-    Column(modifier = Modifier.fillMaxWidth().height(280.dp).padding(12.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().height((280 * heightScale).dp).padding(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -2379,7 +2517,8 @@ fun GifKeyboard(
     onItemClick: (Uri, String) -> Unit,
     onBack: () -> Unit,
     imageLoader: ImageLoader,
-    onCreateGif: () -> Unit = {}
+    onCreateGif: () -> Unit = {},
+    heightScale: Float = 1.0f
 ) {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
@@ -2430,7 +2569,7 @@ fun GifKeyboard(
     
     var isSearching by remember { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxWidth().height(280.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().height((280 * heightScale).dp)) {
         // --- 1. Search Header ---
         Row(
             modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp),
@@ -2580,7 +2719,8 @@ fun VoiceRow(
     textColor: Color,
     onToggle: () -> Unit,
     onDelete: () -> Unit,
-    onExit: () -> Unit
+    onExit: () -> Unit,
+    heightScale: Float = 1.0f
 ) {
     val context = LocalContext.current
     val googleBlue = Color(0xFF1A73E8)
@@ -2588,7 +2728,7 @@ fun VoiceRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(280.dp)
+            .height((280 * heightScale).dp)
             .background(if (textColor == Color.White) Color(0xFF1F1F1F) else Color(0xFFF1F3F4)),
         contentAlignment = Alignment.TopCenter
     ) {

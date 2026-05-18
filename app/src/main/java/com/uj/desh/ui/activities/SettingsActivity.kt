@@ -53,20 +53,30 @@ fun SettingsScreen(context: Context) {
     val green = Color(0xFF2D7A5E)
     val lightGreen = Color(0xFFE8F5E9)
 
-    val settingsItems = listOf(
-        SettingsItem("Themes", Icons.Outlined.Palette),
-        SettingsItem("Keyboard height", Icons.Outlined.Height),
-        SettingsItem("Sound & vibration", Icons.Outlined.VolumeUp),
-        SettingsItem("Emojis, numbers & symbols", Icons.Outlined.SentimentSatisfied),
-        SettingsItem("Typing", Icons.Outlined.Keyboard),
-        SettingsItem("Handwriting & gestures", Icons.Outlined.Gesture),
-        SettingsItem("Extra features", Icons.Outlined.AutoFixHigh),
-        SettingsItem("Accessibility", Icons.Outlined.AccessibilityNew),
-        SettingsItem("Premium", Icons.Outlined.EmojiEvents),
-        SettingsItem("Clear data", Icons.Outlined.CleaningServices),
-        SettingsItem("Help", Icons.Outlined.HelpOutline),
-        SettingsItem("About", Icons.Outlined.Info)
-    )
+    val settingsItems = remember(context) {
+        listOf(
+            SettingsItem("Themes", Icons.Outlined.Palette, onClick = {
+                context.startActivity(Intent(context, ThemeActivity::class.java))
+            }),
+            SettingsItem("Keyboard height", Icons.Outlined.Height, onClick = {
+                context.startActivity(Intent(context, KeyboardHeightActivity::class.java))
+            }),
+            SettingsItem("Sound & vibration", Icons.Outlined.VolumeUp, onClick = {
+                context.startActivity(Intent(context, SoundVibrationActivity::class.java))
+            }),
+            SettingsItem("Emojis, numbers & symbols", Icons.Outlined.SentimentSatisfied, onClick = {
+                context.startActivity(Intent(context, EmojiNumberSettingsActivity::class.java))
+            }),
+            SettingsItem("Typing", Icons.Outlined.Keyboard),
+            SettingsItem("Handwriting & gestures", Icons.Outlined.Gesture),
+            SettingsItem("Extra features", Icons.Outlined.AutoFixHigh),
+            SettingsItem("Accessibility", Icons.Outlined.AccessibilityNew),
+            SettingsItem("Premium", Icons.Outlined.EmojiEvents),
+            SettingsItem("Clear data", Icons.Outlined.CleaningServices),
+            SettingsItem("Help", Icons.Outlined.HelpOutline),
+            SettingsItem("About", Icons.Outlined.Info)
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -79,10 +89,10 @@ fun SettingsScreen(context: Context) {
                                 .background(green, RoundedCornerShape(10.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("\u0905", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text("G", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         }
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("Desh Hindi Keyboard", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text("Global Keyboard", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     }
                 },
                 actions = {
