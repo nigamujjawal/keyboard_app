@@ -13,8 +13,15 @@ class RecentEmojiViewModel(context: Context) : ViewModel() {
     private val prefs: SharedPreferences = context.getSharedPreferences("recent_emojis", Context.MODE_PRIVATE)
     val recentEmojis = mutableStateListOf<String>()
 
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "history") {
+            loadHistory()
+        }
+    }
+
     init {
         loadHistory()
+        prefs.registerOnSharedPreferenceChangeListener(listener)
     }
 
     private fun loadHistory() {
@@ -28,9 +35,12 @@ class RecentEmojiViewModel(context: Context) : ViewModel() {
             }
             recentEmojis.addAll(list)
             
-            // Default emojis for first-time users
-            if (recentEmojis.isEmpty()) {
+            val hasInitialized = prefs.getBoolean("has_initialized_emojis", false)
+            // Default emojis for first-time users (only if never initialized before)
+            if (!hasInitialized && recentEmojis.isEmpty()) {
                 recentEmojis.addAll(listOf("😂", "❤️", "🤣", "👍", "🙏", "😘", "🥰", "😍", "😊", "🔥"))
+                prefs.edit().putBoolean("has_initialized_emojis", true).apply()
+                saveHistory()
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -39,6 +49,11 @@ class RecentEmojiViewModel(context: Context) : ViewModel() {
 
     fun addEmoji(emoji: String) {
         if (emoji.isBlank()) return
+        
+        // Make sure it is marked as initialized
+        if (!prefs.getBoolean("has_initialized_emojis", false)) {
+            prefs.edit().putBoolean("has_initialized_emojis", true).apply()
+        }
         
         // Move to top if exists, otherwise just add to top
         recentEmojis.remove(emoji)
@@ -54,6 +69,13 @@ class RecentEmojiViewModel(context: Context) : ViewModel() {
     private fun saveHistory() {
         val jsonArray = JSONArray()
         recentEmojis.forEach { jsonArray.put(it) }
+        prefs.unregisterOnSharedPreferenceChangeListener(listener)
         prefs.edit().putString("history", jsonArray.toString()).apply()
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        prefs.unregisterOnSharedPreferenceChangeListener(listener)
     }
 }

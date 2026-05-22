@@ -106,17 +106,15 @@ class HeliSuggest(private val context: Context) {
         // Get neighbor sets for fuzzy first/last matching
         val firstNeighbors = (neighbors[first] ?: "") + first
         val lastNeighbors = (neighbors[last] ?: "") + last
-
-        // Estimate expected word length from swipe (swipe typically has 2-4x more chars)
-        val expectedLen = (input.length / 2.5).toInt().coerceIn(2, 15)
         
         val scored = mutableListOf<Pair<String, Float>>()
-        
-        // We use DictionaryData.frequencyList for candidates
         val words = DictionaryData.frequencyList
+        val collapsedInput = input.collapseDuplicates()
+
         for ((freqIdx, word) in words.withIndex()) {
             if (word.length < 2) continue
-            if (word.length > input.length) continue
+            // Relaxed length filter to handle missing or fast-swipe samples
+            if (word.length > input.length + 3) continue
             
             val wFirst = word.first()
             val wLast = word.last()
@@ -128,20 +126,23 @@ class HeliSuggest(private val context: Context) {
             
             var score = 0f
             
-            // Frequency bonus
-            score += (1000f - freqIdx.coerceAtMost(999)) / 1000f * 40f
+            // Frequency bonus (frequency list is sorted by most common first)
+            score += (1000f - freqIdx.coerceAtMost(999)) / 1000f * 50f
             
             // Exact first/last char bonus
-            if (wFirst == first) score += 10f
-            if (wLast == last) score += 10f
+            if (wFirst == first) score += 15f
+            if (wLast == last) score += 15f
             
-            // Length match bonus
-            val lenDiff = Math.abs(word.length - expectedLen)
-            score += (10f - lenDiff * 2f).coerceAtLeast(0f)
+            // Length match bonus based on collapsed lengths for accuracy
+            val collapsedWord = word.collapseDuplicates()
+            val lenDiff = Math.abs(collapsedWord.length - collapsedInput.length)
+            score += (15f - lenDiff * 3f).coerceAtLeast(0f)
             
             // User dictionary bonus
             val userFreq = userDict.getWordFrequency(word)
-            if (userFreq > 0) score += 15f + (userFreq * 2f)
+            if (userFreq > 0) {
+                score += 25f + (userFreq * 3f)
+            }
             
             scored.add(word to score)
         }
@@ -195,24 +196,36 @@ class HeliSuggest(private val context: Context) {
     }
 
     private fun isFlexibleSubsequence(word: String, fullPath: String): Boolean {
-
+        if (word.isEmpty()) return false
+        val collapsedWord = word.collapseDuplicates()
+        val collapsedPath = fullPath.collapseDuplicates()
+        
         var wordIdx = 0
         var pathIdx = 0
-        while (wordIdx < word.length && pathIdx < fullPath.length) {
-            val wChar = word[wordIdx]
-            val pChar = fullPath[pathIdx]
-            if (wChar == pChar) {
-                wordIdx++
-            } else if (neighbors[wChar]?.contains(pChar) == true) {
+        while (wordIdx < collapsedWord.length && pathIdx < collapsedPath.length) {
+            val wChar = collapsedWord[wordIdx]
+            val pChar = collapsedPath[pathIdx]
+            if (wChar == pChar || neighbors[wChar]?.contains(pChar) == true) {
                 wordIdx++
             }
             pathIdx++
         }
-        return wordIdx == word.length
+        return wordIdx == collapsedWord.length
+    }
+
+    private fun String.collapseDuplicates(): String {
+        if (isEmpty()) return ""
+        val sb = StringBuilder()
+        sb.append(this[0])
+        for (i in 1 until length) {
+            if (this[i] != this[i - 1]) {
+                sb.append(this[i])
+            }
+        }
+        return sb.toString()
     }
 
     private fun String.capitalizeFirst(): String {
-
         if (isEmpty()) return this
         return this[0].uppercaseChar() + substring(1)
     }

@@ -31,8 +31,8 @@ class SpeechToTextHandler(
     /**
      * Start listening for speech input.
      */
-    fun startListening() {
-        Log.d("SpeechToTextHandler", "startListening called")
+    fun startListening(languageCode: String = "en-US") {
+        Log.d("SpeechToTextHandler", "startListening called with language: $languageCode")
         if (!SpeechRecognizer.isRecognitionAvailable(mContext)) {
             Log.e("SpeechToTextHandler", "Speech recognition NOT available on this device")
             mCallback?.onSpeechError("Speech recognition not available")
@@ -46,6 +46,10 @@ class SpeechToTextHandler(
             if (mSpeechRecognizer == null) {
                 initializeSpeechRecognizer()
             }
+            
+            mRecognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageCode)
+            mRecognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageCode)
+            mRecognizerIntent.putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, languageCode)
             
             mSpeechRecognizer?.startListening(mRecognizerIntent)
             mIsListening = true
@@ -90,7 +94,7 @@ class SpeechToTextHandler(
 
     private fun initializeSpeechRecognizer() {
         Log.d("SpeechToTextHandler", "initializing speech recognizer")
-        mSpeechRecognizer = SpeechRecognizer.createSpeechRecognizer(mContext.applicationContext)
+        mSpeechRecognizer = SpeechRecognizer.createSpeechRecognizer(mContext)
         mSpeechRecognizer?.setRecognitionListener(this)
     }
 

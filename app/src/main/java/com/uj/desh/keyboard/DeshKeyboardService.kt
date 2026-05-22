@@ -230,7 +230,7 @@ class DeshKeyboardService : InputMethodService() {
                             delay(200) 
                             if (voiceViewModel.isVoiceVisible) {
                                 // DO NOT change state to IDLE/PROCESSING here, keep it LISTENING in UI
-                                speechToTextHandler?.startListening()
+                                speechToTextHandler?.startListening(getSpeechLanguageCode())
                             }
                         }
                     } else {
@@ -248,7 +248,7 @@ class DeshKeyboardService : InputMethodService() {
                         scope.launch {
                             delay(200)
                             if (voiceViewModel.isVoiceVisible) {
-                                speechToTextHandler?.startListening()
+                                speechToTextHandler?.startListening(getSpeechLanguageCode())
                             }
                         }
                     } else {
@@ -723,6 +723,11 @@ class DeshKeyboardService : InputMethodService() {
     }
 
 
+    private fun getSpeechLanguageCode(): String {
+        val isHindi = inputLogicHandler.isPhoneticMode || KeyboardSettings(this).selectedLayout.contains("hindi", ignoreCase = true)
+        return if (isHindi) "hi-IN" else "en-US"
+    }
+
     private fun handleVoiceClick() {
         if (voiceViewModel.voiceState == STTState.LISTENING) {
             speechToTextHandler?.stopListening()
@@ -734,7 +739,7 @@ class DeshKeyboardService : InputMethodService() {
             return
         }
 
-        speechToTextHandler?.startListening()
+        speechToTextHandler?.startListening(getSpeechLanguageCode())
     }
 
     override fun onDestroy() {

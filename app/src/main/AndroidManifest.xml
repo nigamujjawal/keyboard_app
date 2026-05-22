@@ -48,6 +48,11 @@
             android:label="Settings"
             android:theme="@style/Theme.Desh" />
         <activity
+            android:name=".ui.activities.ClearDataActivity"
+            android:exported="false"
+            android:label="Clear data"
+            android:theme="@style/Theme.Desh" />
+        <activity
             android:name=".ui.activities.ThemeActivity"
             android:exported="false"
             android:label="Themes"
@@ -76,6 +81,21 @@
             android:name=".ui.activities.HomeActivity"
             android:exported="false"
             android:label="Global Keyboard"
+            android:theme="@style/Theme.Desh" />
+        <activity
+            android:name=".ui.activities.AboutActivity"
+            android:exported="false"
+            android:label="About"
+            android:theme="@style/Theme.Desh" />
+        <activity
+            android:name=".ui.activities.PremiumActivity"
+            android:exported="false"
+            android:label="Premium"
+            android:theme="@style/Theme.Desh" />
+        <activity
+            android:name=".ui.activities.AccessibilityActivity"
+            android:exported="false"
+            android:label="Accessibility"
             android:theme="@style/Theme.Desh" />
         <activity
             android:name=".keyboard.GifCaptureActivity"

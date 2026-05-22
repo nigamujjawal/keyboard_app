@@ -317,11 +317,75 @@ class ThemeManager(private val context: Context) {
 
     private fun getStoredTheme(): KeyboardTheme {
         val themeId = settings.selectedThemeId
-        return availableThemes.find { it.id == themeId } ?: availableThemes[0]
+        return resolveTheme(themeId) ?: availableThemes[0]
+    }
+
+    fun resolveTheme(themeId: String, imageUri: String? = null, themeName: String? = null): KeyboardTheme? {
+        val theme = availableThemes.find { it.id == themeId }
+        if (theme != null) return theme
+        
+        // Dynamic image theme resolution
+        val actualUri = imageUri ?: (if (themeId == settings.selectedThemeId) settings.backgroundImageUri else null)
+        if (actualUri != null) {
+            return KeyboardTheme(
+                id = themeId,
+                name = themeName ?: settings.selectedTheme.ifEmpty { "Image Theme" },
+                colors = ThemeColors(
+                    mainBg = 0xFF1F1F1F,
+                    keyBg = 0x3DFFFFFF, // Semi-transparent white keys
+                    keyText = 0xFFFFFFFF,
+                    funcKeyBg = 0x5C000000, // Semi-transparent black for func keys
+                    funcKeyText = 0xFFFFFFFF,
+                    accentColor = 0xFF4DB6AC,
+                    suggestionText = 0xFFFFFFFF
+                ),
+                background = ThemeBackground(uri = actualUri)
+            )
+        }
+        
+        // Dynamic color theme resolution
+        val colorMap = mapOf(
+            "blue" to 0xFF1967D2,
+            "red" to 0xFFD93025,
+            "teal" to 0xFF00796B,
+            "orange" to 0xFFFF9800,
+            "purple" to 0xFF8E24AA,
+            "green" to 0xFF388E3C,
+            "pink" to 0xFFD81B60,
+            "amber" to 0xFFFFB300,
+            "indigo" to 0xFF3F51B5,
+            "dark_grey" to 0xFF37474F,
+            "crimson" to 0xFFB71C1C,
+            "slate" to 0xFF455A64,
+            "yellow" to 0xFFFBC02D,
+            "b&w" to 0xFF000000
+        )
+        val colorHex = colorMap[themeId]
+        if (colorHex != null) {
+            val isDark = themeId != "yellow" && themeId != "light"
+            val textColorVal = if (isDark) 0xFFFFFFFF else 0xFF202124
+            val keyBgVal = if (isDark) 0x26FFFFFF else 0xCCFFFFFF
+            val funcKeyBgVal = if (isDark) 0x4D000000 else 0xFFDADCE0
+            return KeyboardTheme(
+                id = themeId,
+                name = themeId.replace("_", " ").replaceFirstChar { it.uppercase() },
+                colors = ThemeColors(
+                    mainBg = colorHex,
+                    keyBg = keyBgVal,
+                    keyText = textColorVal,
+                    funcKeyBg = funcKeyBgVal,
+                    funcKeyText = textColorVal,
+                    accentColor = colorHex,
+                    suggestionText = textColorVal
+                )
+            )
+        }
+        
+        return null
     }
 
     fun selectTheme(themeId: String) {
-        val theme = availableThemes.find { it.id == themeId }
+        val theme = resolveTheme(themeId)
         if (theme != null) {
             settings.selectedThemeId = themeId
             currentTheme = theme

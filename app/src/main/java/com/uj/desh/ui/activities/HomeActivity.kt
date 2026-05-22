@@ -178,14 +178,9 @@ fun HomeScreen(
             )
         },
         bottomBar = {
-            HomeBottomNav(
+            AppBottomNav(
                 selectedTab = selectedTab,
-                onTabSelected = { tab ->
-                    selectedTab = tab
-                    if (tab == 1) onThemesClick()
-                    if (tab == 2) onSettingsClick()
-                },
-                green = green
+                context = context
             )
         },
         containerColor = Color(0xFFFAFAFA)
@@ -445,52 +440,7 @@ fun LayoutCardHorizontal(
     }
 }
 
-@Composable
-fun HomeBottomNav(selectedTab: Int, onTabSelected: (Int) -> Unit, green: Color) {
-    NavigationBar(
-        containerColor = Color.White
-    ) {
-        NavigationBarItem(
-            selected = selectedTab == 0,
-            onClick = { onTabSelected(0) },
-            icon = { Icon(Icons.Default.Dashboard, null, modifier = Modifier.size(24.dp)) },
-            label = { Text("Layouts", fontSize = 12.sp) },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = green,
-                selectedTextColor = green,
-                indicatorColor = green.copy(alpha = 0.1f),
-                unselectedIconColor = Color(0xFFBBBBBB),
-                unselectedTextColor = Color(0xFFBBBBBB)
-            )
-        )
-        NavigationBarItem(
-            selected = selectedTab == 1,
-            onClick = { onTabSelected(1) },
-            icon = { Icon(Icons.Default.Palette, null, modifier = Modifier.size(24.dp)) },
-            label = { Text("Themes", fontSize = 12.sp) },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = green,
-                selectedTextColor = green,
-                indicatorColor = green.copy(alpha = 0.1f),
-                unselectedIconColor = Color(0xFFBBBBBB),
-                unselectedTextColor = Color(0xFFBBBBBB)
-            )
-        )
-        NavigationBarItem(
-            selected = selectedTab == 2,
-            onClick = { onTabSelected(2) },
-            icon = { Icon(Icons.Default.Settings, null, modifier = Modifier.size(24.dp)) },
-            label = { Text("Settings", fontSize = 12.sp) },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = green,
-                selectedTextColor = green,
-                indicatorColor = green.copy(alpha = 0.1f),
-                unselectedIconColor = Color(0xFFBBBBBB),
-                unselectedTextColor = Color(0xFFBBBBBB)
-            )
-        )
-    }
-}
+// HomeBottomNav replaced by shared AppBottomNav (see AppBottomNav.kt)
 
 private fun playSuccessAudio(textToSpeech: TextToSpeech?, context: Context) {
     textToSpeech?.let {

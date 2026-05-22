@@ -14,10 +14,7 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
-import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,11 +39,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -89,7 +89,6 @@ fun applyFilterToBitmap(src: Bitmap, filter: GifFilter): Bitmap {
     val canvas = AndroidCanvas(result)
 
     when (filter) {
-
         GifFilter.GRAYSCALE -> {
             val paint = AndroidPaint()
             val cm = AndroidColorMatrix()
@@ -100,7 +99,6 @@ fun applyFilterToBitmap(src: Bitmap, filter: GifFilter): Bitmap {
 
         GifFilter.SEPIA -> {
             val paint = AndroidPaint()
-            // Classic sepia matrix (values in 0–255 range)
             val cm = AndroidColorMatrix(floatArrayOf(
                 0.393f, 0.769f, 0.189f, 0f, 0f,
                 0.349f, 0.686f, 0.168f, 0f, 0f,
@@ -113,7 +111,6 @@ fun applyFilterToBitmap(src: Bitmap, filter: GifFilter): Bitmap {
 
         GifFilter.WARM -> {
             val paint = AndroidPaint()
-            // Boost red, slightly boost green, reduce blue (0–255 offsets)
             val cm = AndroidColorMatrix(floatArrayOf(
                 1.25f, 0f,   0f,   0f, 20f,
                 0f,    1.0f, 0f,   0f, 8f,
@@ -126,7 +123,6 @@ fun applyFilterToBitmap(src: Bitmap, filter: GifFilter): Bitmap {
 
         GifFilter.COOL -> {
             val paint = AndroidPaint()
-            // Reduce red, slightly boost green, boost blue
             val cm = AndroidColorMatrix(floatArrayOf(
                 0.75f, 0f,   0f,    0f, -20f,
                 0f,    1.0f, 0f,    0f, 5f,
@@ -138,9 +134,7 @@ fun applyFilterToBitmap(src: Bitmap, filter: GifFilter): Bitmap {
         }
 
         GifFilter.VIGNETTE -> {
-            // Draw original frame first
             canvas.drawBitmap(src, 0f, 0f, null)
-            // Then draw a dark radial gradient overlay on top
             val paint = AndroidPaint()
             val cx = src.width / 2f
             val cy = src.height / 2f
@@ -176,6 +170,24 @@ fun applyFilterToBitmap(src: Bitmap, filter: GifFilter): Bitmap {
     return result
 }
 
+// Helper to copy captured GIF to persistent custom GIFs directory
+fun saveGifToPersistentStorage(context: Context, gifFile: File): File? {
+    return try {
+        val targetDir = File(context.filesDir, "custom_gifs").apply { if (!exists()) mkdirs() }
+        val targetFile = File(targetDir, "custom_${System.currentTimeMillis()}.gif")
+        gifFile.inputStream().use { input ->
+            targetFile.outputStream().use { output ->
+                input.copyTo(output)
+            }
+        }
+        Log.d("GifCapture", "Persistent GIF saved: ${targetFile.absolutePath}")
+        targetFile
+    } catch (e: Exception) {
+        Log.e("GifCapture", "Failed to save persistent GIF", e)
+        null
+    }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Activity
 // ─────────────────────────────────────────────────────────────────────────────
@@ -189,12 +201,11 @@ class GifCaptureActivity : ComponentActivity() {
         cameraExecutor = Executors.newSingleThreadExecutor()
 
         setContent {
-            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Surface(modifier = Modifier.fillMaxSize(), color = Color.Black) {
                 GifCaptureScreen(
                     onGifCaptured = { uri ->
-                        Toast.makeText(this, "GIF Ready!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "GIF Saved!", Toast.LENGTH_SHORT).show()
 
-                        // Store the raw file URI - the service will copy to external cache
                         SharedState.pendingGifUri = uri
                         SharedState.isNewGifAvailable = true
 
@@ -207,7 +218,7 @@ class GifCaptureActivity : ComponentActivity() {
                             apply()
                         }
 
-                        // Notify the keyboard service via broadcast
+                        // Notify the keyboard service
                         val broadcastIntent = Intent("com.uj.desh.GIF_READY").apply {
                             setPackage(packageName)
                             data = uri
@@ -215,7 +226,7 @@ class GifCaptureActivity : ComponentActivity() {
                         }
                         sendBroadcast(broadcastIntent)
 
-                        // Trigger keyboard to reappear
+                        // Re-trigger keyboard
                         DeshKeyboardService.instance?.requestShowSelf(0)
 
                         finish()
@@ -261,8 +272,8 @@ fun GifCaptureScreen(
     if (hasCameraPermission) {
         CameraContent(onGifCaptured, onCancel)
     } else {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Camera permission is required")
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Color.White)
         }
     }
 }
@@ -271,7 +282,6 @@ fun GifCaptureScreen(
 // Main Camera UI
 // ─────────────────────────────────────────────────────────────────────────────
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CameraContent(
     onGifCaptured: (Uri) -> Unit,
@@ -281,7 +291,6 @@ fun CameraContent(
     val lifecycleOwner = LocalLifecycleOwner.current
     val previewView   = remember { 
         PreviewView(context).apply {
-            // COMPATIBLE mode uses TextureView, which allows Compose modifiers like graphicsLayer(colorFilter) to work
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         } 
     }
@@ -292,6 +301,10 @@ fun CameraContent(
     var isProcessing   by remember { mutableStateOf(false) }
     var capturedGifUri by remember { mutableStateOf<Uri?>(null) }
     var selectedFilter by remember { mutableStateOf(GifFilter.NONE) }
+    
+    // Flash / Torch state
+    var cameraInstance by remember { mutableStateOf<Camera?>(null) }
+    var isFlashOn      by remember { mutableStateOf(false) }
 
     // Camera flip animation
     var flipRotation by remember { mutableStateOf(0f) }
@@ -317,14 +330,15 @@ fun CameraContent(
             .build()
         try {
             cameraProvider.unbindAll()
-            cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, preview, imageAnalysis)
+            cameraInstance = cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, preview, imageAnalysis)
+            // Re-apply torch if toggled
+            cameraInstance?.cameraControl?.enableTorch(isFlashOn)
         } catch (e: Exception) {
             Log.e("GifCapture", "Camera binding failed", e)
         }
     }
 
     // ── Compose-side color filter for LIVE preview ─────────────────────────
-    // Note: Compose ColorMatrix offsets are in 0–1 range (not 0–255)
     val liveColorFilter: ColorFilter? = when (selectedFilter) {
         GifFilter.GRAYSCALE -> ColorFilter.colorMatrix(
             ColorMatrix().apply { setToSaturation(0f) }
@@ -361,128 +375,196 @@ fun CameraContent(
                 0f,  0f,  0f,  1f, 0f
             ))
         )
-        else -> null  // NONE and VIGNETTE handled separately
+        else -> null
     }
 
-    // ── Scaffold ────────────────────────────────────────────────────────────
-    Scaffold(
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text("GIF Creator", style = MaterialTheme.typography.titleLarge) },
-                navigationIcon = {
-                    IconButton(onClick = onCancel) {
-                        Icon(Icons.Default.Keyboard, contentDescription = "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                    containerColor = Color(0xFFF5F5F5)
-                )
-            )
-        },
-        containerColor = Color(0xFFF5F5F5)
-    ) { paddingValues ->
-        Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
 
-            // ── Camera / Preview branch ──────────────────────────────────────
-            if (capturedGifUri == null) {
+        // ── Camera / Preview View branch ──────────────────────────────────
+        if (capturedGifUri == null) {
+            
+            // Full Screen Live View
+            AndroidView(
+                factory = { previewView },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { colorFilter = liveColorFilter }
+            )
+
+            // Vignette live overlay
+            if (selectedFilter == GifFilter.VIGNETTE) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.82f)
+                                ),
+                                radius = 600f
+                            )
+                        )
+                )
+            }
+
+            // Top overlay bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Cancel 'X' Button with Dotted Border
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clickable { onCancel() }
+                        .drawWithContent {
+                            drawContent()
+                            val strokeWidth = 1.5.dp.toPx()
+                            val dashedEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                                floatArrayOf(6f, 6f),
+                                0f
+                            )
+                            drawRoundRect(
+                                color = Color.White,
+                                cornerRadius = CornerRadius(4.dp.toPx()),
+                                style = Stroke(
+                                    width = strokeWidth,
+                                    pathEffect = dashedEffect
+                                )
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Cancel",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                // Title or label indicator
+                Text(
+                    text = "CUSTOM GIF",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    letterSpacing = 1.5.sp
+                )
+
+                // Flash Button '⚡' inside solid circular background
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (isFlashOn) Color(0xFFFFD54F) else Color.White.copy(alpha = 0.8f))
+                        .clickable {
+                            val hasFlash = cameraInstance?.cameraInfo?.hasFlashUnit() ?: false
+                            if (hasFlash) {
+                                isFlashOn = !isFlashOn
+                                cameraInstance?.cameraControl?.enableTorch(isFlashOn)
+                            } else {
+                                Toast.makeText(context, "Flash not supported", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isFlashOn) Icons.Default.FlashOn else Icons.Default.FlashOff,
+                        contentDescription = "Flash",
+                        tint = Color.Black,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            // Bottom controls with dark gradient overlay
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.85f)
+                            )
+                        )
+                    )
+                    .navigationBarsPadding()
+                    .padding(top = 24.dp)
+            ) {
                 Column(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    // ── Circular Camera Preview ──────────────────────────────
-                    Box(
+                    // ── Filter Selection Carousel ──────────────────────────────
+                    LazyRow(
                         modifier = Modifier
-                            .size(280.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(bottom = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(horizontal = 24.dp)
                     ) {
-                        // Live camera feed with filter applied via graphicsLayer
-                        AndroidView(
-                            factory = { previewView },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer { colorFilter = liveColorFilter }
-                        )
-
-                        // Vignette overlay drawn as a Compose radial gradient
-                        if (selectedFilter == GifFilter.VIGNETTE) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.radialGradient(
-                                            colors = listOf(
-                                                Color.Transparent,
-                                                Color.Black.copy(alpha = 0.82f)
-                                            ),
-                                            radius = 370f
-                                        )
-                                    )
-                            )
-                        }
-
-                        // Filter label badge inside circle (bottom-right)
-                        if (selectedFilter != GifFilter.NONE) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(12.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color.Black.copy(alpha = 0.55f))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                        items(GifFilter.values()) { filter ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.clickable { selectedFilter = filter }
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(CircleShape)
+                                        .background(filter.previewColor)
+                                        .then(
+                                            if (selectedFilter == filter)
+                                                Modifier.border(3.dp, Color(0xFFE91E63), CircleShape) // Beautiful fuchsia border!
+                                            else
+                                                Modifier.border(1.dp, Color.White.copy(0.4f), CircleShape)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    when (filter) {
+                                        GifFilter.NONE      -> Icon(Icons.Default.CameraAlt, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                        GifFilter.GRAYSCALE -> Text("B&W", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        GifFilter.SEPIA     -> Text("SEP", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        GifFilter.WARM      -> Icon(Icons.Default.WbSunny, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                        GifFilter.COOL      -> Icon(Icons.Default.AcUnit, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                        GifFilter.VIGNETTE  -> Icon(Icons.Default.Movie, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                        GifFilter.NEGATIVE  -> Text("NEG", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = selectedFilter.label,
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    text = filter.label,
+                                    fontSize = 10.sp,
+                                    color = if (selectedFilter == filter) Color(0xFFE91E63) else Color.White.copy(0.7f),
+                                    fontWeight = if (selectedFilter == filter) FontWeight.Bold else FontWeight.Normal
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    // ── Filter Chip Row ──────────────────────────────────────
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp)
-                    ) {
-                        items(GifFilter.values()) { filter ->
-                            GifFilterChip(
-                                filter = filter,
-                                isSelected = selectedFilter == filter,
-                                onSelect = { selectedFilter = filter }
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.weight(1f))
-
-                    // ── Bottom Controls ─────────────────────────────────────
+                    // ── Bottom Capture Row ────────────────────────────────────
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 40.dp, start = 24.dp, end = 24.dp),
+                            .padding(bottom = 32.dp, start = 32.dp, end = 32.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-
-                        // Camera Flip Button
+                        // Left: Flip Camera
                         Box(
                             modifier = Modifier
-                                .size(54.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    if (lensFacing == CameraSelector.LENS_FACING_FRONT)
-                                        Color(0xFF1E1E1E)
-                                    else
-                                        Color(0xFF00C853)
-                                )
+                                .background(Color.Black.copy(alpha = 0.5f))
+                                .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
                                 .clickable(enabled = !isCapturing && !isProcessing) {
                                     lensFacing = if (lensFacing == CameraSelector.LENS_FACING_FRONT)
                                         CameraSelector.LENS_FACING_BACK
@@ -496,14 +578,17 @@ fun CameraContent(
                                 imageVector = Icons.Default.FlipCameraAndroid,
                                 contentDescription = "Flip Camera",
                                 tint = Color.White,
-                                modifier = Modifier.size(26.dp).rotate(animatedFlipRotation)
+                                modifier = Modifier.size(22.dp).rotate(animatedFlipRotation)
                             )
                         }
 
-                        // Capture & Send Button
-                        Button(
-                            onClick = {
-                                if (!isCapturing && !isProcessing) {
+                        // Center: Capture Button (White Outer Ring + White Inner solid circle)
+                        Box(
+                            modifier = Modifier
+                                .size(76.dp)
+                                .clip(CircleShape)
+                                .background(Color.Transparent)
+                                .clickable(enabled = !isCapturing && !isProcessing) {
                                     isCapturing = true
                                     scope.launch {
                                         captureFramesAndCreateGif(
@@ -514,172 +599,125 @@ fun CameraContent(
                                             isProcessing = false
                                         }
                                     }
-                                }
-                            },
-                            modifier = Modifier.height(56.dp).width(160.dp),
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00C853))
+                                },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Default.CameraAlt,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Send", style = MaterialTheme.typography.titleMedium)
-                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .border(4.dp, Color.White, CircleShape)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(60.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                            )
                         }
 
-                        // Gallery placeholder button
+                        // Right: Keyboard / Back icon
                         Box(
                             modifier = Modifier
-                                .size(54.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF1E1E1E)),
+                                .background(Color.Black.copy(alpha = 0.5f))
+                                .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
+                                .clickable { onCancel() },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                Icons.Default.Image,
-                                contentDescription = "Gallery",
-                                tint = Color.White
+                                imageVector = Icons.Default.Keyboard,
+                                contentDescription = "Back to Keyboard",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
                 }
-
-            } else {
-                // ── GIF Preview after capture ─────────────────────────────
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Spacer(modifier = Modifier.height(30.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .size(280.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(capturedGifUri)
-                                .decoderFactory(GifDecoder.Factory())
-                                .build(),
-                            contentDescription = "Captured GIF",
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Show applied filter name
-                    if (selectedFilter != GifFilter.NONE) {
-                        Text(
-                            text = "✨ ${selectedFilter.label} filter applied",
-                            fontSize = 13.sp,
-                            color = Color(0xFF757575),
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(30.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        Button(
-                            onClick = { capturedGifUri = null },
-                            modifier = Modifier.height(48.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF424242))
-                        ) {
-                            Text("Retake")
-                        }
-
-                        Button(
-                            onClick = { capturedGifUri?.let { onGifCaptured(it) } },
-                            modifier = Modifier.height(48.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00C853))
-                        ) {
-                            Icon(Icons.Default.Done, contentDescription = "Send")
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Send")
-                        }
-                    }
-                }
             }
 
-            // ── Loading overlay ────────────────────────────────────────────
-            if (isProcessing || isCapturing) {
+        } else {
+            // ── GIF Preview Screen after capture ───────────────────────────
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                // Vertical preview window with rounded corners
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.55f)),
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 32.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color.Black)
+                        .border(1.dp, Color.White.copy(0.2f), RoundedCornerShape(24.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = Color(0xFF00C853))
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = if (isCapturing) "Capturing…" else "Creating GIF…",
-                            color = Color.White,
-                            fontWeight = FontWeight.Medium
-                        )
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(capturedGifUri)
+                            .decoderFactory(GifDecoder.Factory())
+                            .build(),
+                        contentDescription = "Captured GIF",
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                // Row of Retake and Send Buttons at the Bottom
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 40.dp, start = 24.dp, end = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Button(
+                        onClick = { capturedGifUri = null },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp),
+                        shape = RoundedCornerShape(26.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF424242))
+                    ) {
+                        Text("Retake", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+
+                    Button(
+                        onClick = { capturedGifUri?.let { onGifCaptured(it) } },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp),
+                        shape = RoundedCornerShape(26.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00C853))
+                    ) {
+                        Icon(Icons.Default.Done, contentDescription = "Send", tint = Color.White)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Send", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                 }
             }
         }
-    }
-}
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Filter Chip Composable
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-fun GifFilterChip(
-    filter: GifFilter,
-    isSelected: Boolean,
-    onSelect: () -> Unit
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clickable { onSelect() }
-    ) {
-        Box(
-            modifier = Modifier
-                .size(54.dp)
-                .clip(CircleShape)
-                .background(filter.previewColor)
-                .then(
-                    if (isSelected)
-                        Modifier.border(3.dp, Color(0xFF00C853), CircleShape)
-                    else
-                        Modifier.border(2.dp, Color.Transparent, CircleShape)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            when (filter) {
-                GifFilter.NONE      -> Icon(Icons.Default.CameraAlt, null, tint = Color.White, modifier = Modifier.size(22.dp))
-                GifFilter.GRAYSCALE -> Text("B&W", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                GifFilter.SEPIA     -> Text("SEP", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                GifFilter.WARM      -> Icon(Icons.Default.WbSunny, null, tint = Color.White, modifier = Modifier.size(22.dp))
-                GifFilter.COOL      -> Icon(Icons.Default.AcUnit, null, tint = Color.White, modifier = Modifier.size(22.dp))
-                GifFilter.VIGNETTE  -> Icon(Icons.Default.Movie, null, tint = Color.White, modifier = Modifier.size(22.dp))
-                GifFilter.NEGATIVE  -> Text("NEG", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        // ── Loading overlay ────────────────────────────────────────────
+        if (isProcessing || isCapturing) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.7f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = Color(0xFF00C853))
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = if (isCapturing) "Capturing Frames…" else "Encoding GIF…",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                }
             }
         }
-        Spacer(modifier = Modifier.height(5.dp))
-        Text(
-            text = filter.label,
-            fontSize = 10.sp,
-            color = if (isSelected) Color(0xFF00C853) else Color(0xFF9E9E9E),
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-            textAlign = TextAlign.Center
-        )
     }
 }
 
@@ -731,7 +769,12 @@ suspend fun captureFramesAndCreateGif(
 
     withContext(Dispatchers.Main) {
         if (gifFile != null) {
-            onComplete(Uri.fromFile(gifFile))
+            val persistentFile = saveGifToPersistentStorage(context, gifFile)
+            if (persistentFile != null) {
+                onComplete(Uri.fromFile(persistentFile))
+            } else {
+                onComplete(Uri.fromFile(gifFile))
+            }
         } else {
             Toast.makeText(context, "Failed to create GIF", Toast.LENGTH_SHORT).show()
             onComplete(null)

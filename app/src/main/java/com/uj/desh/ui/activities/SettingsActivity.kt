@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,7 +50,6 @@ data class SettingsItem(
 @Composable
 fun SettingsScreen(context: Context) {
     val green = Color(0xFF2D7A5E)
-    val lightGreen = Color(0xFFE8F5E9)
 
     val settingsItems = remember(context) {
         listOf(
@@ -70,11 +68,19 @@ fun SettingsScreen(context: Context) {
             SettingsItem("Typing", Icons.Outlined.Keyboard),
             SettingsItem("Handwriting & gestures", Icons.Outlined.Gesture),
             SettingsItem("Extra features", Icons.Outlined.AutoFixHigh),
-            SettingsItem("Accessibility", Icons.Outlined.AccessibilityNew),
-            SettingsItem("Premium", Icons.Outlined.EmojiEvents),
-            SettingsItem("Clear data", Icons.Outlined.CleaningServices),
+            SettingsItem("Accessibility", Icons.Outlined.AccessibilityNew, onClick = {
+                context.startActivity(Intent(context, AccessibilityActivity::class.java))
+            }),
+            SettingsItem("Premium", Icons.Outlined.EmojiEvents, onClick = {
+                context.startActivity(Intent(context, PremiumActivity::class.java))
+            }),
+            SettingsItem("Clear data", Icons.Outlined.CleaningServices, onClick = {
+                context.startActivity(Intent(context, ClearDataActivity::class.java))
+            }),
             SettingsItem("Help", Icons.Outlined.HelpOutline),
-            SettingsItem("About", Icons.Outlined.Info)
+            SettingsItem("About", Icons.Outlined.Info, onClick = {
+                context.startActivity(Intent(context, AboutActivity::class.java))
+            })
         )
     }
 
@@ -103,30 +109,10 @@ fun SettingsScreen(context: Context) {
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = Color.White) {
-                NavigationBarItem(
-                    selected = false,
-                    onClick = { context.startActivity(Intent(context, HomeActivity::class.java)) },
-                    icon = { Icon(painterResource(id = R.drawable.ic_keyboard), null) },
-                    label = { Text("Layouts") }
-                )
-                NavigationBarItem(
-                    selected = false,
-                    onClick = { context.startActivity(Intent(context, ThemeActivity::class.java)) },
-                    icon = { Icon(Icons.Outlined.Palette, null) },
-                    label = { Text("Themes") }
-                )
-                NavigationBarItem(
-                    selected = true,
-                    onClick = { },
-                    icon = { Icon(Icons.Outlined.Settings, null, tint = green) },
-                    label = { Text("Settings", color = green) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = green,
-                        indicatorColor = lightGreen
-                    )
-                )
-            }
+            AppBottomNav(
+                selectedTab = NAV_TAB_SETTINGS,
+                context = context
+            )
         },
         containerColor = Color(0xFFF5F5F5)
     ) { padding ->

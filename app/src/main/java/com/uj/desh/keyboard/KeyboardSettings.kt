@@ -73,5 +73,13 @@ class KeyboardSettings(context: Context) {
     var emojiSuggestionsEnabled: Boolean
         get() = prefs.getBoolean("emoji_suggestions_enabled", false)
         set(value) = prefs.edit().putBoolean("emoji_suggestions_enabled", value).apply()
+
+    var isHighContrastModeEnabled: Boolean
+        get() = prefs.getBoolean("high_contrast_mode_enabled", false)
+        set(value) = prefs.edit().putBoolean("high_contrast_mode_enabled", value).apply()
+
+    var highContrastThemeOption: Int
+        get() = prefs.getInt("high_contrast_theme_option", 1)
+        set(value) = prefs.edit().putInt("high_contrast_theme_option", value).apply()
 }
 
