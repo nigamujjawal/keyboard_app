@@ -367,20 +367,6 @@ class InputLogicHandler(
         onUpdateQuery("")
     }
 
-    fun handleGlide(swipedChars: String) {
-        val ic = currentInputConnection ?: return
-        val suggestions = heliSuggest.getGlideSuggestions(swipedChars)
-        val bestMatch = suggestions.firstOrNull() ?: swipedChars
-        
-        ic.commitText(bestMatch, 1)
-        ic.commitText(" ", 1)
-        
-        heliSuggest.onWordCommitted(bestMatch, lastCommittedWord)
-        lastCommittedWord = bestMatch
-        
-        composingText.clear()
-        updateSuggestionsDebounced(forceUpdate = true)
-    }
 
     fun destroy() {
 

@@ -346,7 +346,7 @@ class DeshKeyboardService : InputMethodService() {
                 DeshKeyboardUIScreen(
                     onKeyPress = { key: String -> inputLogicHandler.handleText(key) },
                     onDelete = { inputLogicHandler.handleDelete() },
-                    onGlide = { swipedChars -> inputLogicHandler.handleGlide(swipedChars) },
+
                     onSpace = { inputLogicHandler.handleSpace() },
 
                     onEnter = { inputLogicHandler.handleEnter() },

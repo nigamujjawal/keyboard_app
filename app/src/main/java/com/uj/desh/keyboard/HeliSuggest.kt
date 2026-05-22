@@ -94,64 +94,6 @@ class HeliSuggest(private val context: Context) {
         }
     }
 
-    /**
-     * Advanced Glide Typing matcher.
-     */
-    fun getGlideSuggestions(swipedChars: String): List<String> {
-        if (swipedChars.length < 2) return emptyList()
-        val input = swipedChars.lowercase()
-        val first = input.first()
-        val last = input.last()
-        
-        // Get neighbor sets for fuzzy first/last matching
-        val firstNeighbors = (neighbors[first] ?: "") + first
-        val lastNeighbors = (neighbors[last] ?: "") + last
-        
-        val scored = mutableListOf<Pair<String, Float>>()
-        val words = DictionaryData.frequencyList
-        val collapsedInput = input.collapseDuplicates()
-
-        for ((freqIdx, word) in words.withIndex()) {
-            if (word.length < 2) continue
-            // Relaxed length filter to handle missing or fast-swipe samples
-            if (word.length > input.length + 3) continue
-            
-            val wFirst = word.first()
-            val wLast = word.last()
-            
-            if (wFirst != first && !firstNeighbors.contains(wFirst)) continue
-            if (wLast != last && !lastNeighbors.contains(wLast)) continue
-            
-            if (!isFlexibleSubsequence(word, input)) continue
-            
-            var score = 0f
-            
-            // Frequency bonus (frequency list is sorted by most common first)
-            score += (1000f - freqIdx.coerceAtMost(999)) / 1000f * 50f
-            
-            // Exact first/last char bonus
-            if (wFirst == first) score += 15f
-            if (wLast == last) score += 15f
-            
-            // Length match bonus based on collapsed lengths for accuracy
-            val collapsedWord = word.collapseDuplicates()
-            val lenDiff = Math.abs(collapsedWord.length - collapsedInput.length)
-            score += (15f - lenDiff * 3f).coerceAtLeast(0f)
-            
-            // User dictionary bonus
-            val userFreq = userDict.getWordFrequency(word)
-            if (userFreq > 0) {
-                score += 25f + (userFreq * 3f)
-            }
-            
-            scored.add(word to score)
-        }
-        
-        return scored
-            .sortedByDescending { it.second }
-            .take(3)
-            .map { it.first }
-    }
 
     private fun getFuzzySuggestions(word: String): List<String> {
         val results = mutableListOf<Pair<String, Float>>()

@@ -1,13 +1,13 @@
 package com.uj.desh.keyboard
 
 /**
- * Comprehensive word list with 100,000+ words for superior suggestions, auto-correct, and glide typing.
+ * Comprehensive word list with 100,000+ words for superior suggestions and auto-correct.
  * Includes the 5000 most common English words, technical terms, Hinglish words, and specialized vocabulary.
  * Words are sorted and deduplicated at init time for fast binary search.
  * 
  * Features:
  * - O(1) set lookup for validation
- * - Frequency-ordered list for glide ranking
+ * - Frequency-ordered word list
  * - Comprehensive coverage across multiple domains
  * - Optimized for both English and Hinglish input
  */
@@ -19,7 +19,7 @@ object DictionaryData {
     // Pre-built set for O(1) lookup
     val wordSet: Set<String> by lazy { wordList.toHashSet() }
 
-    // Frequency-ordered list for glide ranking (most common first)
+    // Frequency-ordered list (most common first)
     val frequencyList: List<String> by lazy {
         (commonEnglish + technicalTerms + hinglish + specializedVocabulary + additionalWords).distinct()
     }
