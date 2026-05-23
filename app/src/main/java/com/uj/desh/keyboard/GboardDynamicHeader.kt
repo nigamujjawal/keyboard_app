@@ -34,6 +34,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -224,13 +226,20 @@ fun GboardDynamicHeader(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             suggestions.forEach { suggestion ->
+                                // ✅ FIX: capture the latest click callback via rememberUpdatedState
+                                // so that pointerInput always calls the correct suggestion even
+                                // after the list recomposes with new words.
+                                val currentSuggestion by rememberUpdatedState(suggestion)
                                 Text(
                                     text = suggestion,
                                     color = textColor,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier
-                                        .lowLatencyClickable({ onClick(suggestion) })
+                                        // Key on suggestion so pointerInput re-binds when the word changes
+                                        .pointerInput(suggestion) {
+                                            detectTapGestures(onTap = { onClick(currentSuggestion) })
+                                        }
                                         .padding(horizontal = 8.dp),
                                     maxLines = 1
                                 )

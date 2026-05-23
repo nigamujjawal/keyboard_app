@@ -290,10 +290,10 @@ fun ThemeScreen(context: Context) {
                                     .background(green, RoundedCornerShape(10.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("अ", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                Text("G", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             }
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text("Desh Hindi Keyboard", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                            Text("Global Keyboard", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         }
                     },
                     actions = {

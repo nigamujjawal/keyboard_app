@@ -22,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -136,30 +137,6 @@ fun ThemePickerKeyboard(
             }
         }
 
-        // Bottom Navbar
-        NavigationBar(
-            containerColor = Color.White,
-            modifier = Modifier.height(56.dp)
-        ) {
-            NavigationBarItem(
-                selected = false,
-                onClick = onBack,
-                icon = { Icon(Icons.Default.GridView, null) },
-                label = { Text("Layouts", fontSize = 10.sp) }
-            )
-            NavigationBarItem(
-                selected = true,
-                onClick = {},
-                icon = { Icon(Icons.Default.Palette, null, tint = accentColor) },
-                label = { Text("Themes", color = accentColor, fontSize = 10.sp) },
-                colors = NavigationBarItemDefaults.colors(selectedIconColor = accentColor, indicatorColor = accentColor.copy(0.15f))
-            )
-            NavigationBarItem(
-                selected = false,
-                onClick = onSettings,
-                icon = { Icon(Icons.Default.Settings, null) },
-                label = { Text("Settings", fontSize = 10.sp) }
-            )
-        }
+
     }
 }

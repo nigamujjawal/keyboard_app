@@ -77,4 +77,6 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.androidx.camera.extensions)
 
+    // SymSpell for fast & accurate spelling suggestions
+    implementation("io.github.mightguy:symspell-lib:6.6.154")
 }

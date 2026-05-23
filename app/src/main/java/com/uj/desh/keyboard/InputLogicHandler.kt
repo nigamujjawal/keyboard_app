@@ -42,6 +42,9 @@ class InputLogicHandler(
     private val composingText = StringBuilder()
     private var lastCommittedWord: String? = null
 
+    // Guard: prevents onCursorMoved from resetting state while a suggestion tap is in progress
+    @Volatile private var isSelectingSuggestion = false
+
     // Performance optimizations
     private var lastSuggestionUpdate = 0L
     private val suggestionDebounceMs = 80L
@@ -76,6 +79,8 @@ class InputLogicHandler(
      * Ensures composing text stays in sync with actual cursor position.
      */
     fun onCursorMoved(newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
+        // Never interfere while a suggestion tap is being processed
+        if (isSelectingSuggestion) return
         if (composingText.isEmpty()) return
         
         // If there's no active composing region in the editor, reset
@@ -145,11 +150,19 @@ class InputLogicHandler(
         // Launch on background thread (non-blocking)
         coroutineScope.launch(Dispatchers.Default) {
             val word = composingText.toString()
-            
-            // Get fresh suggestions (background thread)
-            val suggestions = heliSuggest.getSuggestions(word, lastCommittedWord, isPhoneticMode)
 
-            // Update UI (main thread)
+            val suggestions = if (word.isNotEmpty()) {
+                // SuggestionEngine handles its own errors; returns [] if not ready
+                val engineSuggestions = SuggestionEngine.suggest(word)
+                val heliSuggestions   = heliSuggest.getSuggestions(word, lastCommittedWord, isPhoneticMode)
+                // Engine (dictionary + symspell) first, heli fills remaining slots
+                (engineSuggestions + heliSuggestions).distinct().take(5)
+            } else {
+                // Empty word → next-word predictions from heli
+                heliSuggest.getSuggestions("", lastCommittedWord, isPhoneticMode)
+            }
+
+            // Update UI on main thread
             mainHandler.post { onUpdateSuggestions(suggestions) }
         }
     }
@@ -341,28 +354,32 @@ class InputLogicHandler(
     fun handleSuggestionSelection(suggestion: String) {
         val ic = currentInputConnection ?: return
 
-        val currentWord = composingText.toString()
-        
-        // Logic: If we are currently typing a word (Gha...) and the suggestion is a 
-        // completion (Ghar), we replace it.
-        // If the suggestion is a NEXT word (pe) that doesn't start with what we typed,
-        // we finish the current word first, then add the suggestion.
-        if (currentWord.isNotEmpty() && !suggestion.startsWith(currentWord, ignoreCase = true)) {
-            ic.finishComposingText()
+        // Block onCursorMoved from interfering while we replace text
+        isSelectingSuggestion = true
+        try {
+            if (composingText.isNotEmpty()) {
+                // ✅ ATOMIC REPLACE: setComposingText swaps the entire composing region
+                // in one operation — the only approach that works reliably across all
+                // Android versions and all apps (WhatsApp, Gmail, Chrome, etc.)
+                ic.setComposingText(suggestion, 1)
+                ic.finishComposingText()
+            } else {
+                // No composing text (next-word prediction or post-space suggestion)
+                ic.commitText(suggestion, 1)
+            }
+            // Always follow with a space (Gboard behaviour)
             ic.commitText(" ", 1)
+
+            heliSuggest.onWordCommitted(suggestion, lastCommittedWord)
+            lastCommittedWord = suggestion
+        } finally {
+            // Always clear the guard and internal state, even if something throws
+            isSelectingSuggestion = false
             composingText.clear()
+            cachedSuggestions.clear()
         }
 
-        ic.commitText(suggestion, 1)
-        ic.commitText(" ", 1)
-        
-        heliSuggest.onWordCommitted(suggestion, lastCommittedWord)
-        lastCommittedWord = suggestion
-        
-        composingText.clear()
-        cachedSuggestions.clear()
-
-        // Show next-word predictions after selection
+        // Show next-word predictions immediately
         updateSuggestionsDebounced(forceUpdate = true)
         onUpdateQuery("")
     }

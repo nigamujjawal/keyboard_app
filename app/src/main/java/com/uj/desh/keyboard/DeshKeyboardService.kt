@@ -199,6 +199,9 @@ class DeshKeyboardService : InputMethodService() {
                 textStickerViewModel.inputText = query
             }
         )
+
+        // Ensure SuggestionEngine is initialized (idempotent - safe to call even if App.onCreate already did it)
+        SuggestionEngine.init(this)
         
         // Register the receiver for captured GIFs - streamlined registration
         val gifFilter = IntentFilter("com.uj.desh.GIF_READY")
