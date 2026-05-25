@@ -619,7 +619,9 @@ fun DeshKeyboardUIScreen(
                                 },
                                 textColor = textColor,
                                 currentLayout = currentLayout,
-                                heightScale = heightScale
+                                heightScale = heightScale,
+                                themeBgColor = themeBgColor,
+                                themeKeyColor = themeKeyColor
                             )
                             "Voice" -> VoiceRow(
                                 voiceViewModel = voiceViewModel,

@@ -2,14 +2,22 @@ package com.uj.desh.keyboard
 
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * A Trie-based dictionary for fast prefix lookups and frequency-based ranking.
  * Inspired by LatinIME's binary dictionary structure but implemented in pure Kotlin.
+ *
+ * OPTIMISATION: Dictionary loading is now done asynchronously on Dispatchers.Default
+ * so the main (UI) thread is never blocked during keyboard service startup.
+ * Callers should wait for [isReady] before querying, or queries will simply
+ * return empty lists until loading completes.
  */
 class HeliDictionary(context: Context) {
     private val TAG = "HeliDictionary"
-    
+
     private class TrieNode {
         val children = mutableMapOf<Char, TrieNode>()
         var frequency: Int = 0
@@ -18,15 +26,22 @@ class HeliDictionary(context: Context) {
 
     private val root = TrieNode()
 
+    // True once the background load completes
+    @Volatile
+    var isReady: Boolean = false
+        private set
+
     init {
-        loadDefaultDictionary()
+        // Load on a background thread — never block the IME main thread
+        CoroutineScope(Dispatchers.Default).launch {
+            loadDefaultDictionary()
+            isReady = true
+            Log.d(TAG, "HeliDictionary fully loaded and ready.")
+        }
     }
 
     private fun loadDefaultDictionary() {
-        // Use DictionaryData as the source
         val words = DictionaryData.frequencyList
-        // In the frequency list, the index represents commonality.
-        // We invert it so smaller index = higher frequency.
         val maxWords = words.size
         words.forEachIndexed { index, word ->
             val freq = (maxWords - index).coerceAtLeast(1)
@@ -42,15 +57,17 @@ class HeliDictionary(context: Context) {
             current = current.children.getOrPut(char) { TrieNode() }
         }
         current.isWord = true
-        // Keep the highest frequency if word already exists
         current.frequency = maxOf(current.frequency, frequency)
     }
 
     /**
      * Finds words starting with the given prefix.
-     * Returns a list of Pair(Word, Frequency)
+     * Returns empty list if the dictionary is still loading.
+     * Returns a list of Pair(Word, Frequency).
      */
     fun findByPrefix(prefix: String, limit: Int = 10): List<Pair<String, Int>> {
+        if (!isReady) return emptyList()
+
         val lowerPrefix = prefix.lowercase()
         var current = root
         for (char in lowerPrefix) {
@@ -62,19 +79,21 @@ class HeliDictionary(context: Context) {
 
         val results = mutableListOf<Pair<String, Int>>()
         findWordsRecursive(current, StringBuilder(lowerPrefix), results, limit)
-        val sorted = results.sortedByDescending { it.second }.take(limit)
-        Log.d(TAG, "Prefix search for '$lowerPrefix' found ${results.size} matches, returning ${sorted.size}")
-        return sorted
+        return results.sortedByDescending { it.second }.take(limit)
     }
 
+    private fun findWordsRecursive(
+        node: TrieNode,
+        currentPath: StringBuilder,
+        results: MutableList<Pair<String, Int>>,
+        limit: Int
+    ) {
+        if (results.size >= limit * 3) return // Early exit to cap traversal cost
 
-    private fun findWordsRecursive(node: TrieNode, currentPath: StringBuilder, results: MutableList<Pair<String, Int>>, limit: Int) {
         if (node.isWord) {
             results.add(currentPath.toString() to node.frequency)
         }
 
-        // Optimization: Sort children by frequency might be hard without pre-calculating max frequency in subtrees.
-        // For now, we traverse all and then sort.
         for ((char, child) in node.children) {
             currentPath.append(char)
             findWordsRecursive(child, currentPath, results, limit)
@@ -83,6 +102,7 @@ class HeliDictionary(context: Context) {
     }
 
     fun getFrequency(word: String): Int {
+        if (!isReady) return 0
         var current = root
         for (char in word.lowercase()) {
             current = current.children[char] ?: return 0

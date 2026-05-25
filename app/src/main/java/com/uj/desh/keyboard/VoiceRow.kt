@@ -174,7 +174,7 @@ fun VoiceRow(
                 }
                 
                 Text(
-                    text = "Desh Keyboard",
+                    text = "Global Keyboard",
                     color = textColor.copy(0.4f),
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Medium,

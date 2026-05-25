@@ -65,8 +65,6 @@ fun SettingsScreen(context: Context) {
             SettingsItem("Emojis, numbers & symbols", Icons.Outlined.SentimentSatisfied, onClick = {
                 context.startActivity(Intent(context, EmojiNumberSettingsActivity::class.java))
             }),
-            SettingsItem("Typing", Icons.Outlined.Keyboard),
-            SettingsItem("Handwriting & gestures", Icons.Outlined.Gesture),
             SettingsItem("Extra features", Icons.Outlined.AutoFixHigh),
             SettingsItem("Accessibility", Icons.Outlined.AccessibilityNew, onClick = {
                 context.startActivity(Intent(context, AccessibilityActivity::class.java))
@@ -89,14 +87,13 @@ fun SettingsScreen(context: Context) {
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_logo),
+                            contentDescription = "App Logo",
                             modifier = Modifier
                                 .size(36.dp)
-                                .background(green, RoundedCornerShape(10.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("G", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        }
+                                .clip(RoundedCornerShape(8.dp))
+                        )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text("Global Keyboard", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     }
@@ -114,14 +111,12 @@ fun SettingsScreen(context: Context) {
                 context = context
             )
         },
-        containerColor = Color(0xFFF5F5F5)
+        containerColor = Color.White
     ) { padding ->
         LazyColumn(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .padding(16.dp)
-                .clip(RoundedCornerShape(20.dp))
                 .background(Color.White)
         ) {
             items(settingsItems.size) { index ->

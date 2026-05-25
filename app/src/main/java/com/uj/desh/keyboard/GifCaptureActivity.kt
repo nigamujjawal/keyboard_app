@@ -737,26 +737,34 @@ suspend fun captureFramesAndCreateGif(
     val delayBetweenFrames = 100L
 
     for (i in 0 until frameCount) {
-        val bitmap = withContext(Dispatchers.Main) { previewView.bitmap }
-        if (bitmap != null) {
+        val rawBitmap = withContext(Dispatchers.Main) { previewView.bitmap }
+        if (rawBitmap != null) {
             val maxWidth = 240
-            val scale = maxWidth.toFloat() / bitmap.width
-            val matrix = Matrix()
-            matrix.postScale(scale, scale)
-
-            // Mirror front camera frames so selfie looks natural
-            if (lensFacing == CameraSelector.LENS_FACING_FRONT) {
-                matrix.postScale(-1f, 1f, maxWidth / 2f, bitmap.height * scale / 2f)
+            val scale = maxWidth.toFloat() / rawBitmap.width
+            val matrix = Matrix().apply {
+                postScale(scale, scale)
+                if (lensFacing == CameraSelector.LENS_FACING_FRONT) {
+                    postScale(-1f, 1f, maxWidth / 2f, (rawBitmap.height * scale) / 2f)
+                }
             }
 
-            var frame = Bitmap.createBitmap(
-                bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true
+            // Create scaled frame
+            val resized = Bitmap.createBitmap(
+                rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true
             )
 
-            // Apply selected filter to this frame
-            frame = applyFilterToBitmap(frame, filter)
+            // Recycle the massive full-size raw frame immediately
+            rawBitmap.recycle()
 
-            bitmaps.add(frame)
+            // Apply selected filter
+            val filtered = applyFilterToBitmap(resized, filter)
+
+            // If the filter created a new bitmap, recycle the intermediate resized bitmap
+            if (resized != filtered) {
+                resized.recycle()
+            }
+
+            bitmaps.add(filtered)
         }
         delay(delayBetweenFrames)
     }
@@ -764,7 +772,7 @@ suspend fun captureFramesAndCreateGif(
     val gifEncoderHelper = GifEncoderHelper(context)
     val gifFile = gifEncoderHelper.createGif(bitmaps)
 
-    // Free memory
+    // Free memory of final filtered frames
     bitmaps.forEach { it.recycle() }
 
     withContext(Dispatchers.Main) {
@@ -781,3 +789,6 @@ suspend fun captureFramesAndCreateGif(
         }
     }
 }
+
+
+

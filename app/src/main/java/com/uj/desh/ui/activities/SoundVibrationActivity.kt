@@ -4,8 +4,11 @@ import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -17,7 +20,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -145,25 +151,20 @@ fun SoundVibrationScreen(
                         Text(
                             text = "${(soundVolume * 100).toInt()}%",
                             fontSize = 12.sp,
-                            color = Color.Gray,
+                            color = if (soundEnabled) Color.Gray else Color.LightGray,
                             modifier = Modifier.padding(top = 2.dp)
                         )
-                        if (soundEnabled) {
-                            Slider(
-                                value = soundVolume,
-                                onValueChange = { newValue ->
-                                    soundVolume = newValue
-                                    settings.keypressSoundVolume = newValue
-                                },
-                                valueRange = 0f..1f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color.White,
-                                    activeTrackColor = green,
-                                    inactiveTrackColor = Color(0xFFE0E0E0)
-                                ),
-                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                            )
-                        }
+                        CustomSoundVibrationSlider(
+                            value = soundVolume,
+                            onValueChange = { newValue ->
+                                soundVolume = newValue
+                                settings.keypressSoundVolume = newValue
+                            },
+                            valueRange = 0f..1f,
+                            enabled = soundEnabled,
+                            greenColor = green,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
                     }
 
                     HorizontalDivider(
@@ -223,28 +224,104 @@ fun SoundVibrationScreen(
                         Text(
                             text = "${vibrationDuration.toInt()} ms",
                             fontSize = 12.sp,
-                            color = Color.Gray,
+                            color = if (vibrateEnabled) Color.Gray else Color.LightGray,
                             modifier = Modifier.padding(top = 2.dp)
                         )
-                        if (vibrateEnabled) {
-                            Slider(
-                                value = vibrationDuration,
-                                onValueChange = { newValue ->
-                                    vibrationDuration = newValue
-                                    settings.keypressVibrationDuration = newValue.toInt()
-                                },
-                                valueRange = 0f..200f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color.White,
-                                    activeTrackColor = green,
-                                    inactiveTrackColor = Color(0xFFE0E0E0)
-                                ),
-                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                            )
-                        }
+                        CustomSoundVibrationSlider(
+                            value = vibrationDuration,
+                            onValueChange = { newValue ->
+                                vibrationDuration = newValue
+                                settings.keypressVibrationDuration = newValue.toInt()
+                            },
+                            valueRange = 0f..200f,
+                            enabled = vibrateEnabled,
+                            greenColor = green,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CustomSoundVibrationSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    enabled: Boolean,
+    greenColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val fraction = (value - valueRange.start) / (valueRange.endInclusive - valueRange.start)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+        ) {
+            val width = size.width
+            val y = size.height / 2
+            val thumbRadiusPx = 10.dp.toPx()
+            val trackWidth = width - 2 * thumbRadiusPx
+            val activeTrackEnd = thumbRadiusPx + trackWidth * fraction
+
+            val activeTrackColor = if (enabled) greenColor else Color.LightGray
+            val inactiveTrackColor = Color(0xFFE5E5E5)
+
+            // Draw inactive track (thin line: stroke width 3.dp)
+            drawLine(
+                color = inactiveTrackColor,
+                start = Offset(thumbRadiusPx, y),
+                end = Offset(width - thumbRadiusPx, y),
+                strokeWidth = 3.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+
+            // Draw active track (thick line: stroke width 6.dp)
+            if (fraction > 0f) {
+                drawLine(
+                    color = activeTrackColor,
+                    start = Offset(thumbRadiusPx, y),
+                    end = Offset(activeTrackEnd, y),
+                    strokeWidth = 6.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            enabled = enabled,
+            colors = SliderDefaults.colors(
+                thumbColor = greenColor,
+                activeTrackColor = Color.Transparent,
+                inactiveTrackColor = Color.Transparent,
+                activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent,
+                disabledThumbColor = Color.LightGray,
+                disabledActiveTrackColor = Color.Transparent,
+                disabledInactiveTrackColor = Color.Transparent
+            ),
+            thumb = {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .shadow(1.dp, CircleShape)
+                        .border(2.dp, Color.White, CircleShape)
+                        .background(if (enabled) greenColor else Color.LightGray, CircleShape)
+                )
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }

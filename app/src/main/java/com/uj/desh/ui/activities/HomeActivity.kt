@@ -149,14 +149,13 @@ fun HomeScreen(
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
+                        androidx.compose.foundation.Image(
+                            painter = painterResource(id = R.drawable.ic_logo),
+                            contentDescription = "App Logo",
                             modifier = Modifier
                                 .size(40.dp)
-                                .background(green, RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("G", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        }
+                                .clip(RoundedCornerShape(10.dp))
+                        )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             "Global Keyboard",
@@ -288,46 +287,15 @@ fun HomeScreen(
 
 @Composable
 fun WelcomeBanner(lightGreen: Color) {
-    Surface(
+    androidx.compose.foundation.Image(
+        painter = painterResource(id = R.drawable.welcome_banner),
+        contentDescription = "Welcome to Global Keyboard",
         modifier = Modifier
             .fillMaxWidth()
-            .padding(12.dp),
-        shape = RoundedCornerShape(16.dp),
-        color = lightGreen,
-        shadowElevation = 2.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .padding(16.dp)
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "Hi, Welcome to Global Keyboard! 👋",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF1B1B1B),
-                    lineHeight = 22.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    "Type in Hindi, English, or use Voice typing with ease. Choose your preferred keyboard layout below.",
-                    fontSize = 13.sp,
-                    color = Color(0xFF555555),
-                    lineHeight = 18.sp
-                )
-            }
-            // Keyboard Icon
-            Text(
-                "G",
-                fontSize = 48.sp,
-                color = Color(0xFF2D7A5E),
-                modifier = Modifier.padding(start = 16.dp)
-            )
-        }
-    }
+            .padding(12.dp)
+            .clip(RoundedCornerShape(16.dp)),
+        contentScale = androidx.compose.ui.layout.ContentScale.FillWidth
+    )
 }
 
 @Composable

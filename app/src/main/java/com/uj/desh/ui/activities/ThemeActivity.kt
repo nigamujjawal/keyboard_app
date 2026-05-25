@@ -284,14 +284,13 @@ fun ThemeScreen(context: Context) {
                     },
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_logo),
+                                contentDescription = "App Logo",
                                 modifier = Modifier
                                     .size(36.dp)
-                                    .background(green, RoundedCornerShape(10.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("G", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            }
+                                    .clip(RoundedCornerShape(8.dp))
+                            )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text("Global Keyboard", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         }
@@ -309,14 +308,12 @@ fun ThemeScreen(context: Context) {
                     context = context
                 )
             },
-            containerColor = Color(0xFFF5F5F5)
+            containerColor = Color.White
         ) { padding ->
             LazyColumn(
                 modifier = Modifier
                     .padding(padding)
                     .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(20.dp))
                     .background(Color.White)
             ) {
                 item { SectionHeader("My themes") }
@@ -356,30 +353,75 @@ fun ThemeScreen(context: Context) {
                             category.initialThemes
                         }
                         
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(currentThemesList) { theme ->
-                                ThemeCard(
-                                    theme,
-                                    showBorders,
-                                    selectedThemeId = selectedThemeId,
-                                    onThemeSelected = { id, uri, name ->
-                                        backupThemeId = settings.selectedThemeId
-                                        backupThemeName = settings.selectedTheme
-                                        backupImageUri = settings.backgroundImageUri
-                                        backupShowBorders = settings.showKeyBorders
-                                        backupEnableRgbWave = settings.enableRgbWave
-                                        
-                                        tempThemeName = name
-                                        
-                                        selectedThemeId = id
-                                        selectedThemeUri = uri
-                                        
-                                        showPreviewSheet = true
+                        if (isExpanded) {
+                            val chunkedThemes = currentThemesList.chunked(3)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                chunkedThemes.forEach { rowThemes ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        rowThemes.forEach { theme ->
+                                            ThemeCard(
+                                                theme = theme,
+                                                showBorders = showBorders,
+                                                selectedThemeId = selectedThemeId,
+                                                onThemeSelected = { id, uri, name ->
+                                                    backupThemeId = settings.selectedThemeId
+                                                    backupThemeName = settings.selectedTheme
+                                                    backupImageUri = settings.backgroundImageUri
+                                                    backupShowBorders = settings.showKeyBorders
+                                                    backupEnableRgbWave = settings.enableRgbWave
+                                                    
+                                                    tempThemeName = name
+                                                    
+                                                    selectedThemeId = id
+                                                    selectedThemeUri = uri
+                                                    
+                                                    showPreviewSheet = true
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        if (rowThemes.size < 3) {
+                                            repeat(3 - rowThemes.size) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        }
                                     }
-                                )
+                                }
+                            }
+                        } else {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(currentThemesList) { theme ->
+                                    ThemeCard(
+                                        theme,
+                                        showBorders,
+                                        selectedThemeId = selectedThemeId,
+                                        onThemeSelected = { id, uri, name ->
+                                            backupThemeId = settings.selectedThemeId
+                                            backupThemeName = settings.selectedTheme
+                                            backupImageUri = settings.backgroundImageUri
+                                            backupShowBorders = settings.showKeyBorders
+                                            backupEnableRgbWave = settings.enableRgbWave
+                                            
+                                            tempThemeName = name
+                                            
+                                            selectedThemeId = id
+                                            selectedThemeUri = uri
+                                            
+                                            showPreviewSheet = true
+                                        }
+                                    )
+                                }
                             }
                         }
                         if (category.showMore) {
@@ -619,7 +661,8 @@ fun ThemeCard(
     theme: ThemePreview,
     showBorders: Boolean,
     selectedThemeId: String,
-    onThemeSelected: (String, String?, String) -> Unit
+    onThemeSelected: (String, String?, String) -> Unit,
+    modifier: Modifier = Modifier.width(100.dp)
 ) {
     val context = LocalContext.current
     val settings = remember { KeyboardSettings(context) }
@@ -653,7 +696,7 @@ fun ThemeCard(
     
     val isSelected = selectedThemeId == themeId
     
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(100.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()

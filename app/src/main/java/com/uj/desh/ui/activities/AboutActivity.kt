@@ -81,22 +81,13 @@ fun AboutScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // App Icon Recreation
-                        Box(
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_logo),
+                            contentDescription = "App Logo",
                             modifier = Modifier
                                 .size(60.dp)
-                                .background(Color(0xFF0F3A2E), RoundedCornerShape(14.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .background(Color.White, RoundedCornerShape(8.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("G", color = Color(0xFF0F3A2E), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
+                                .clip(RoundedCornerShape(14.dp))
+                        )
                         Spacer(modifier = Modifier.width(16.dp))
                         Column {
                             Text("Global Keyboard", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.Black)

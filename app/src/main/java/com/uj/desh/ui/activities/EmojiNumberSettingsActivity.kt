@@ -20,7 +20,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.uj.desh.keyboard.KeyboardSettings
+import com.uj.desh.keyboard.DeshKeyboardUIScreen
 
 class EmojiNumberSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,7 +73,8 @@ fun EmojiNumberSettingsScreen(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .padding(16.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Card(
@@ -203,6 +208,32 @@ fun EmojiNumberSettingsScreen(
                     }
                 }
             }
+
+            // Keyboard Preview Label
+            Text(
+                text = "Keyboard preview",
+                fontSize = 13.sp,
+                color = Color.Gray,
+                modifier = Modifier.padding(start = 4.dp, top = 8.dp)
+            )
+
+            // Keyboard Preview
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.White)
+                    .border(1.dp, Color.LightGray.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+            ) {
+                DeshKeyboardUIScreen(
+                    onKeyPress = {},
+                    onDelete = {},
+                    onSpace = {},
+                    onEnter = {}
+                )
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }
