@@ -38,7 +38,8 @@ fun TranslationKeyboard(
     funcKeyColor: Color = Color(0xFFDADCE0),
     showBorders: Boolean = true,
     onFeedback: (String) -> Unit = {},
-    onNavigateFeature: (String) -> Unit = {}
+    onNavigateFeature: (String) -> Unit = {},
+    keyboardHeight: androidx.compose.ui.unit.Dp = (280 * heightScale).dp
 ) {
     var isLocalShiftActive by remember { mutableStateOf(false) }
     var isLocalSymbolsActive by remember { mutableStateOf(false) }
@@ -49,7 +50,7 @@ fun TranslationKeyboard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height((280 * heightScale).dp)
+            .height(keyboardHeight)
             .background(themeBgColor)
     ) {
         // 1. Language selector bar
@@ -174,37 +175,44 @@ fun TranslationKeyboard(
 
         HorizontalDivider(color = textColor.copy(alpha = 0.08f), thickness = 0.5.dp)
 
+        val availableHeight = keyboardHeight - 83.dp
+        val dynamicKeyHeight = remember(availableHeight) {
+            ((availableHeight - 18.dp) / 4).coerceAtLeast(30.dp)
+        }
+
         // 4. Standard Keyboard Keys
         Box(modifier = Modifier.weight(1f)) {
-            if (isLocalSymbolsActive) {
-                SymbolsKeyboard(
-                    onKeyPress = onKeyPress,
-                    onDelete = { onKeyPress("\b") },
-                    onSpace = { onKeyPress(" ") },
-                    onBack = { isLocalSymbolsActive = false },
-                    keyColor = keyColor,
-                    textColor = textColor,
-                    funcKeyColor = funcKeyColor,
-                    onFeedback = onFeedback,
-                    showBorders = showBorders
-                )
-            } else {
-                EnglishKeyboard(
-                    onKeyPress = onKeyPress,
-                    isShiftActive = isLocalShiftActive,
-                    onShiftChange = { active, _ -> isLocalShiftActive = active },
-                    onDelete = { onKeyPress("\b") },
-                    onSpace = { onKeyPress(" ") },
-                    onEnter = onInsert,
-                    onSymbols = { isLocalSymbolsActive = true },
-                    onLanguageSwitch = {},
-                    keyColor = keyColor,
-                    textColor = textColor,
-                    funcKeyColor = funcKeyColor,
-                    onFeedback = onFeedback,
-                    onEmoji = { onNavigateFeature("Emoji") },
-                    showBorders = showBorders
-                )
+            CompositionLocalProvider(LocalKeyHeight provides dynamicKeyHeight) {
+                if (isLocalSymbolsActive) {
+                    SymbolsKeyboard(
+                        onKeyPress = onKeyPress,
+                        onDelete = { onKeyPress("\b") },
+                        onSpace = { onKeyPress(" ") },
+                        onBack = { isLocalSymbolsActive = false },
+                        keyColor = keyColor,
+                        textColor = textColor,
+                        funcKeyColor = funcKeyColor,
+                        onFeedback = onFeedback,
+                        showBorders = showBorders
+                    )
+                } else {
+                    EnglishKeyboard(
+                        onKeyPress = onKeyPress,
+                        isShiftActive = isLocalShiftActive,
+                        onShiftChange = { active, _ -> isLocalShiftActive = active },
+                        onDelete = { onKeyPress("\b") },
+                        onSpace = { onKeyPress(" ") },
+                        onEnter = onInsert,
+                        onSymbols = { isLocalSymbolsActive = true },
+                        onLanguageSwitch = {},
+                        keyColor = keyColor,
+                        textColor = textColor,
+                        funcKeyColor = funcKeyColor,
+                        onFeedback = onFeedback,
+                        onEmoji = { onNavigateFeature("Emoji") },
+                        showBorders = showBorders
+                    )
+                }
             }
         }
     }

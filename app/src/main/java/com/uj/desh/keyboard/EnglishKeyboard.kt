@@ -39,7 +39,8 @@ fun EnglishKeyboard(
     fontViewModel: FontViewModel = remember { FontViewModel() },
     glowColor: Color? = null,
     lottieAsset: String? = null,
-    funcKeyTextColor: Color = textColor
+    funcKeyTextColor: Color = textColor,
+    currentLayout: String = "English"
 ) {
     val r1 = listOf("q","w","e","r","t","y","u","i","o","p")
     val h1 = listOf("1","2","3","4","5","6","7","8","9","0")
@@ -155,7 +156,11 @@ fun EnglishKeyboard(
             )
             GboardKey(
                 text = "", 
-                hint = fontViewModel.applyFont("space"), 
+                hint = fontViewModel.applyFont(
+                    if (currentLayout.contains("abc", true)) "abc → हिंदी"
+                    else if (currentLayout.contains("English", true)) "English"
+                    else "space"
+                ), 
                 modifier = Modifier.weight(4f), 
                 onClick = { onSpace() }, 
                 bgColor = keyColor, 

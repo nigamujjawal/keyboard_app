@@ -29,42 +29,25 @@ fun ShayariKeyboard(
     viewModel: ShayariViewModel,
     heightScale: Float = 1.0f
 ) {
-    val shayariData = mapOf(
-        "Love" to listOf(
-            "नसीब में कुछ रिश्ते अजब होते है,\nजो दिल को छू ले वो लोग भी गजब होते है।",
-            "हजारों राहें बदलती है पर मन्जिल एक ही होती है,\nदिल बदलता है पर प्यार एक ही होता है।",
-            "मेरे दिल की धड़कन तुम हो, मेरी हर सांस में बसी तुम हो।",
-            "तुम हँसो तो खुशी मुझे होती है, तुम रूठो तो आँखें मेरी रोती हैं।",
-            "मोहब्बत तो सिर्फ एक एहसास है, जिससे मिल जाए वो खास है।"
-        ),
-        "Sad" to listOf(
-            "ख्वाहिशें भला पूरी कहाँ होती है,\nफिर भी हम उम्मीदें कहाँ छोड़ते है।",
-            "कहाँ मिलता है कोई समझने वाला,\nजो भी मिलता है समझा के चला जाता है।",
-            "वो छोड़ गए हमें उस मोड़ पर, जहाँ से कोई रास्ता नहीं जाता।",
-            "दर्द की भी अपनी एक अदा है, ये सहने वालों पर फिदा है।",
-            "अकेले रहना सीख लिया मैंने, क्योंकि यहाँ कोई किसी का नहीं होता।"
-        ),
-        "Attitude" to listOf(
-            "हम अपना अंदाज नहीं बदलते,\nक्योंकि हमारी शख्सियत ही हमारी पहचान है।",
-            "शेर के पाँव में अगर कांटा चुभ जाए,\nतो इसका मतलब ये नहीं कि अब कुत्ते राज करेंगे।",
-            "हम थोड़े चुप क्या हुए, लोगों ने तो हमें बेसहारा समझ लिया।",
-            "नाम बनाओ ऐसा कि दुनिया याद रखे,\nकाम करो ऐसा कि इतिहास बन जाए।"
-        ),
-        "Dosti" to listOf(
-            "जिन्दगी का सफर यूँ ही कट जायेगा,\nकोई अपना सा मिल जाये तो गम भी बट जायेगा।",
-            "दोस्ती वो नहीं जो जान देती है,\nदोस्ती वो है जो मुस्कान देती है।",
-            "सच्चा दोस्त वही है जो सब कुछ जानते हुए भी आपका साथ न छोड़े।",
-            "मिले जो गम तुम्हें बाँट लेंगे हम,\nदोस्ती की ये वफ़ा याद रखेंगे हम।"
-        ),
-        "Funny" to listOf(
-            "शादी वो लड्डू है जो खाए वो पछताए,\nजो न खाए वो भी पछताए।",
-            "अगर नशा करना ही है तो मेहनत का करो,\nबीमारी भी कामयाबी वाली आएगी!",
-            "टीचर: बताओ, शेर को हिंदी में क्या कहते हैं?\nछात्र: अपनी बीवी का पति!",
-            "पप्पू: दूध का असली मालिक कौन है?\nमम्मी: गाय!\nपप्पू: नहीं, भैंस, क्योंकि गाय तो बस दूध देती है।"
-        )
-    )
+    var selectedLanguage by remember { mutableStateOf("Hindi") }
 
-    var selectedCategory by remember { mutableStateOf(shayariData.keys.first()) }
+    val categories = remember(selectedLanguage) {
+        if (selectedLanguage == "Hindi") {
+            viewModel.apiShayarisHindi.keys.toList()
+        } else {
+            viewModel.apiShayarisEnglish.keys.toList()
+        }
+    }
+
+    var selectedCategory by remember(selectedLanguage, categories) {
+        mutableStateOf(categories.firstOrNull() ?: "Love")
+    }
+
+    val combinedList = if (selectedLanguage == "Hindi") {
+        viewModel.apiShayarisHindi[selectedCategory] ?: emptyList()
+    } else {
+        viewModel.apiShayarisEnglish[selectedCategory] ?: emptyList()
+    }
 
     Column(modifier = Modifier.fillMaxWidth().height((280 * heightScale).dp).padding(12.dp)) {
         Row(
@@ -81,6 +64,35 @@ fun ShayariKeyboard(
                 )
                 Spacer(Modifier.width(12.dp))
                 Text("Shayari", color = textColor, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                
+                Spacer(Modifier.width(16.dp))
+                
+                // Language Switcher
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(textColor.copy(0.05f))
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    listOf("Hindi", "English").forEach { lang ->
+                        val isLangSelected = selectedLanguage == lang
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (isLangSelected) Color(0xFFE91E63) else Color.Transparent)
+                                .clickable { selectedLanguage = lang }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = if (lang == "Hindi") "हिन्दी" else "English",
+                                color = if (isLangSelected) Color.White else textColor.copy(0.6f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
             }
             
             // Icon to indicate the category section
@@ -94,8 +106,8 @@ fun ShayariKeyboard(
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(shayariData.keys.size) { index ->
-                val category = shayariData.keys.elementAt(index)
+            items(categories.size) { index ->
+                val category = categories[index]
                 val isSelected = category == selectedCategory
                 Box(
                     modifier = Modifier
@@ -122,10 +134,6 @@ fun ShayariKeyboard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = 8.dp)
         ) {
-            val hardcodedList = shayariData[selectedCategory] ?: emptyList()
-            val apiList = viewModel.apiShayaris[selectedCategory] ?: emptyList()
-            val combinedList = hardcodedList + apiList
-
             items(combinedList.size) { index ->
                 Box(
                     modifier = Modifier
@@ -145,7 +153,7 @@ fun ShayariKeyboard(
                 }
             }
 
-            // Load More button (Except for Funny as API doesn't support it)
+            // Load More button (Except for Funny category)
             if (selectedCategory != "Funny") {
                 item {
                     Box(
@@ -156,7 +164,7 @@ fun ShayariKeyboard(
                             .background(Color(0xFFE91E63).copy(0.05f))
                             .border(1.dp, Color(0xFFE91E63).copy(0.1f), RoundedCornerShape(12.dp))
                             .clickable(enabled = !viewModel.isLoading) { 
-                                viewModel.fetchMore(selectedCategory) 
+                                viewModel.fetchMore(selectedCategory, selectedLanguage) 
                             }
                             .padding(12.dp),
                         contentAlignment = Alignment.Center

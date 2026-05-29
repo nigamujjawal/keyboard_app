@@ -15,12 +15,18 @@ import com.google.android.gms.common.api.ResolvableApiException
 
 class PermissionRequestActivity : ComponentActivity() {
 
+    private var isMicRequest = false
+
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val granted = permissions.entries.all { it.value }
         if (granted) {
-            checkLocationSettings()
+            if (isMicRequest) {
+                notifyMicAndFinish()
+            } else {
+                checkLocationSettings()
+            }
         } else {
             finish()
         }
@@ -33,20 +39,36 @@ class PermissionRequestActivity : ComponentActivity() {
         window.setBackgroundDrawableResource(android.R.color.transparent)
         overridePendingTransition(0, 0)
 
-        val permissionsToRequest = arrayOf(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        )
+        isMicRequest = intent.getBooleanExtra("request_mic", false)
+
+        val permissionsToRequest = if (isMicRequest) {
+            arrayOf(Manifest.permission.RECORD_AUDIO)
+        } else {
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            )
+        }
 
         val allGranted = permissionsToRequest.all {
             ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
         }
 
         if (allGranted) {
-            checkLocationSettings()
+            if (isMicRequest) {
+                notifyMicAndFinish()
+            } else {
+                checkLocationSettings()
+            }
         } else {
             requestPermissionLauncher.launch(permissionsToRequest)
         }
+    }
+
+    private fun notifyMicAndFinish() {
+        sendBroadcast(Intent("com.uj.desh.MIC_READY"))
+        overridePendingTransition(0, 0)
+        finish()
     }
 
     private fun checkLocationSettings() {

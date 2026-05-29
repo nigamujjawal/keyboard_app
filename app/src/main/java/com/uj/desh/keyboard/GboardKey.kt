@@ -59,6 +59,8 @@ fun Modifier.lowLatencyClickable(
     )
 }
 
+val LocalKeyHeight = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.ui.unit.Dp?> { null }
+
 internal val GboardLightKey     = Color(0xFFFFFFFF)
 internal val GboardLightFuncKey = Color(0xFFDADCE0)
 internal val GboardDarkKey      = Color(0xFF3C4043)
@@ -164,7 +166,8 @@ fun GboardKey(
     glowColor: Color? = null,
     lottieAsset: String? = null,
     isFuncKey: Boolean = false,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    keyHeight: androidx.compose.ui.unit.Dp? = null
 ) {
     var isPressed by remember { mutableStateOf(false) }
     var isLongPressed by remember { mutableStateOf(false) }
@@ -192,7 +195,7 @@ fun GboardKey(
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    val finalKeyHeight = remember(heightScale) { (44 * heightScale).dp }
+    val finalKeyHeight = LocalKeyHeight.current ?: keyHeight ?: remember(heightScale) { (44 * heightScale).dp }
 
     Box(
         modifier = modifier
@@ -389,14 +392,15 @@ fun GboardFuncKey(
     autoRepeat: Boolean = false, 
     showBorders: Boolean = true, 
     onFeedback: (() -> Unit)? = null, 
+    keyHeight: androidx.compose.ui.unit.Dp? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     var isPressed by remember { mutableStateOf(false) }
-
+ 
     // Fix stale closure: ensure pointerInput always calls the latest onClick/onFeedback
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnFeedback by rememberUpdatedState(onFeedback)
-
+ 
     LaunchedEffect(isPressed) { 
         if (isPressed && autoRepeat) { 
             delay(300)
@@ -406,7 +410,7 @@ fun GboardFuncKey(
             } 
         } 
     }
-
+ 
     val context = LocalContext.current
     val settings = remember(context) { KeyboardSettings(context) }
     var heightScale by remember { mutableStateOf(settings.keyboardHeightScale) }
@@ -421,8 +425,8 @@ fun GboardFuncKey(
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-
-    val finalKeyHeight = remember(heightScale) { (44 * heightScale).dp }
+ 
+    val finalKeyHeight = LocalKeyHeight.current ?: keyHeight ?: remember(heightScale) { (44 * heightScale).dp }
 
     Box(
         modifier = modifier

@@ -223,9 +223,9 @@ fun DeshKeyboardUIScreen(
     }
     val cycleLayout = {
         val next = when {
-            currentLayout.contains("abc", true) -> "\u0905\u0915\u094D\u0937\u0930"
-            currentLayout.contains("\u0905\u0915\u094D\u0937\u0930", true) -> "English"
-            else -> "abc \u2192 \u0939\u093F\u0902\u0926\u0940" 
+            currentLayout.contains("abc", true) -> "English"
+            currentLayout.contains("\u0905\u0915\u094D\u0937\u0930", true) -> "abc \u2192 \u0939\u093F\u0902\u0926\u0940"
+            else -> "\u0905\u0915\u094D\u0937\u0930"
         }
         settings.selectedLayout = next; currentLayout = next 
     }
@@ -468,10 +468,48 @@ fun DeshKeyboardUIScreen(
                 }
             }
 
-            Box(modifier = Modifier.padding(horizontal = 4.dp)) {
+            val currentLayoutHeight = remember(currentLayout, heightScale) {
+                if (currentLayout.contains("\u0905\u0915\u094D\u0937\u0930", true)) {
+                    (264 * heightScale + 30).dp
+                } else if (currentLayout.contains("Handwriting", true)) {
+                    (280 * heightScale).dp
+                } else {
+                    (176 * heightScale + 18).dp
+                }
+            }
+
+            val stableKeyboardBodyHeight = remember(currentLayoutHeight, showEmojiRow, showNumberRow, heightScale) {
+                var height = currentLayoutHeight
+                if (showEmojiRow) {
+                    height += 50.dp
+                }
+                if (showNumberRow) {
+                    height += (44 * heightScale + 4).dp
+                }
+                height
+            }
+
+            val isRowsVisible = activeFeature == "Main" && !isGridMenu && !isNumberPad && !isEmoji && !isSymbols
+            val isToolActive = (activeFeature != "Main" && activeFeature != "TextStickers") || isGridMenu || isEmoji
+            val boxHeight = if (isToolActive) {
+                (280 * heightScale).dp
+            } else {
+                if (isRowsVisible) currentLayoutHeight else stableKeyboardBodyHeight
+            }
+            val pseudoHeightScale = remember(boxHeight) { boxHeight.value / 280f }
+
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .height(boxHeight)
+            ) {
                 val boxCoords = remember { mutableStateOf<LayoutCoordinates?>(null) }
-                Box(modifier = Modifier.onGloballyPositioned { boxCoords.value = it }) {
-                    AnimatedContent(
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onGloballyPositioned { boxCoords.value = it }
+                ) {
+                        AnimatedContent(
                         targetState = when {
                             isGridMenu -> "Grid"
                             isNumberPad -> "NumberPad"
@@ -491,7 +529,7 @@ fun DeshKeyboardUIScreen(
                             // Ultra-smooth: crossfade only, no slide to prevent layout jank
                             fadeIn(tween(80, easing = LinearOutSlowInEasing)).togetherWith(
                                 fadeOut(tween(60))
-                            ).using(SizeTransform(clip = false))
+                            ).using(SizeTransform(clip = true))
                         },
                         label = "keyboard_context"
                     ) { state ->
@@ -552,7 +590,8 @@ fun DeshKeyboardUIScreen(
                                     } else {
                                         activeFeature = feature
                                     }
-                                }
+                                },
+                                keyboardHeight = boxHeight
                             )
                             "Stickers" -> StickerKeyboard(
                                 textColor = textColor,
@@ -564,7 +603,8 @@ fun DeshKeyboardUIScreen(
                                 onBack = { activeFeature = "Main" },
                                 viewModel = stickerViewModel,
                                 keyColor = themeKeyColor,
-                                funcKeyColor = themeFuncKeyColor
+                                funcKeyColor = themeFuncKeyColor,
+                                heightScale = pseudoHeightScale
                             )
                             "TextStickers" -> {
                                 when (currentLayout) {
@@ -585,7 +625,8 @@ fun DeshKeyboardUIScreen(
                                         onEmoji = { isEmoji = true; isSymbols = false },
                                         showBorders = showKeyBorders,
                                         fontViewModel = fontViewModel,
-                                        funcKeyTextColor = themeFuncKeyTextColor
+                                        funcKeyTextColor = themeFuncKeyTextColor,
+                                        currentLayout = currentLayout
                                     )
                                 }
                             }
@@ -619,7 +660,7 @@ fun DeshKeyboardUIScreen(
                                 },
                                 textColor = textColor,
                                 currentLayout = currentLayout,
-                                heightScale = heightScale,
+                                heightScale = pseudoHeightScale,
                                 themeBgColor = themeBgColor,
                                 themeKeyColor = themeKeyColor
                             )
@@ -640,7 +681,7 @@ fun DeshKeyboardUIScreen(
                                         settings.selectedLayout = "English"
                                     }
                                 },
-                                heightScale = heightScale
+                                heightScale = pseudoHeightScale
                             )
                             "NumberPad" -> NumberPadKeyboard(
                                 onKeyPress = onKeyPress,
@@ -651,7 +692,8 @@ fun DeshKeyboardUIScreen(
                                 keyColor = themeKeyColor,
                                 funcKeyColor = themeFuncKeyColor,
                                 onFeedback = { triggerFeedback("") },
-                                showBorders = showKeyBorders
+                                showBorders = showKeyBorders,
+                                heightScale = pseudoHeightScale
                             )
                             "GIFs" -> GifKeyboard(
                                 textColor = textColor,
@@ -663,7 +705,7 @@ fun DeshKeyboardUIScreen(
                                 onBack = { activeFeature = "Main" },
                                 imageLoader = gifImageLoader,
                                 onCreateGif = onCreateGifClick,
-                                heightScale = heightScale
+                                heightScale = pseudoHeightScale
                             )
                             "ThemePicker" -> ThemePickerKeyboard(
                                 themeManager = themeManager,
@@ -671,7 +713,7 @@ fun DeshKeyboardUIScreen(
                                 onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
                                 textColor = textColor,
                                 currentThemeId = currentTheme.id,
-                                heightScale = heightScale
+                                heightScale = pseudoHeightScale
                             )
                             "Clipboard" -> ClipboardKeyboard(
                                 textColor = textColor,
@@ -680,7 +722,8 @@ fun DeshKeyboardUIScreen(
                                 context = context,
                                 funcKeyColor = themeFuncKeyColor,
                                 viewModel = clipboardHistoryViewModel,
-                                heightScale = heightScale
+                                heightScale = pseudoHeightScale,
+                                keyboardHeight = boxHeight
                             )
                             "Emoji" -> EmojiKeyboard(
                                 onEmojiPress = safeOnKeyPress,
@@ -691,26 +734,39 @@ fun DeshKeyboardUIScreen(
                                 onFeedback = triggerFeedback,
                                 fontViewModel = fontViewModel,
                                 recentViewModel = recentEmojiViewModel,
-                                heightScale = heightScale
+                                heightScale = pseudoHeightScale
                             )
                             "Shayari" -> ShayariKeyboard(
                                 onShayariClick = { safeOnKeyPress(it); activeFeature = "Main" },
                                 onBack = { activeFeature = "Main" },
                                 textColor = textColor,
                                 viewModel = shayariViewModel,
-                                heightScale = heightScale
+                                heightScale = pseudoHeightScale
                             )
                             "Jokes" -> JokesKeyboard(
                                 onJokeClick = { safeOnKeyPress(it); activeFeature = "Main" },
                                 onBack = { activeFeature = "Main" },
                                 textColor = textColor,
                                 viewModel = jokesViewModel,
-                                heightScale = heightScale
+                                heightScale = pseudoHeightScale
                             )
                             "Symbols" -> SymbolsKeyboard(safeOnKeyPress, stickerAwareDelete, stickerAwareSpace, { isSymbols = false }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, showBorders = showKeyBorders)
                             else -> {
                                 when {
-                                    state.contains("Handwriting", true) -> HandwritingKeyboard(stickerAwareDelete, stickerAwareSpace, stickerAwareEnter, { settings.selectedLayout = "English"; currentLayout = "English" }, handwritingManager, { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) }, themeKeyColor, textColor, themeFuncKeyColor, { triggerFeedback("") }, fontViewModel = fontViewModel)
+                                    state.contains("Handwriting", true) -> HandwritingKeyboard(
+                                        onDelete = stickerAwareDelete,
+                                        onSpace = stickerAwareSpace,
+                                        onEnter = stickerAwareEnter,
+                                        onABC = { settings.selectedLayout = "English"; currentLayout = "English" },
+                                        manager = handwritingManager,
+                                        onResult = { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
+                                        themeKeyColor = themeKeyColor,
+                                        textColor = textColor,
+                                        themeFuncKeyColor = themeFuncKeyColor,
+                                        onFeedback = { triggerFeedback("") },
+                                        fontViewModel = fontViewModel,
+                                        heightScale = pseudoHeightScale
+                                    )
                                     state.contains("\u0905\u0915\u094D\u0937\u0930", true) -> AksharKeyboard({ txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) }, stickerAwareDelete, stickerAwareSpace, stickerAwareEnter, { isSymbols = true; isEmoji = false }, cycleLayout, themeKeyColor, textColor, themeFuncKeyColor, { k -> triggerFeedback(k) }, { isEmoji = true; isSymbols = false }, showBorders = showKeyBorders, fontViewModel = fontViewModel, funcKeyTextColor = themeFuncKeyTextColor)
                                     state.contains("English", true) -> EnglishKeyboard(
                                         onKeyPress = { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
@@ -751,7 +807,8 @@ fun DeshKeyboardUIScreen(
                                         fontViewModel = fontViewModel,
                                         glowColor = currentTheme.effects?.glowColor?.toComposeColor(),
                                         lottieAsset = currentTheme.effects?.lottieAsset,
-                                        funcKeyTextColor = themeFuncKeyTextColor
+                                        funcKeyTextColor = themeFuncKeyTextColor,
+                                        currentLayout = currentLayout
                                     )
                                     else -> HindiKeyboard(
                                         onKeyPress = { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
@@ -792,7 +849,8 @@ fun DeshKeyboardUIScreen(
                                         fontViewModel = fontViewModel,
                                         glowColor = currentTheme.effects?.glowColor?.toComposeColor(),
                                         lottieAsset = currentTheme.effects?.lottieAsset,
-                                        funcKeyTextColor = themeFuncKeyTextColor
+                                        funcKeyTextColor = themeFuncKeyTextColor,
+                                        currentLayout = currentLayout
                                     )
                                 }
                             }

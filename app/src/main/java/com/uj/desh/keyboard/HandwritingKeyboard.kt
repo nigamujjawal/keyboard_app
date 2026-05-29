@@ -43,7 +43,8 @@ fun HandwritingKeyboard(
     textColor: Color,
     themeFuncKeyColor: Color,
     onFeedback: () -> Unit,
-    fontViewModel: FontViewModel = remember { FontViewModel() }
+    fontViewModel: FontViewModel = remember { FontViewModel() },
+    heightScale: Float = 1.0f
 ) {
     val paths = remember { mutableStateListOf<Path>() }
     var currentPath by remember { mutableStateOf<Path?>(null) }
@@ -97,12 +98,12 @@ fun HandwritingKeyboard(
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val settings = remember(context) { KeyboardSettings(context) }
-    var heightScale by remember { mutableStateOf(settings.keyboardHeightScale) }
+    var activeHeightScale by remember(heightScale) { mutableStateOf(heightScale) }
     
     DisposableEffect(context) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
             if (key == "keyboard_height_scale") {
-                heightScale = p?.getFloat(key, 1.0f) ?: 1.0f
+                activeHeightScale = p?.getFloat(key, 1.0f) ?: 1.0f
             }
         }
         val prefs = context.getSharedPreferences("keyboard_settings", android.content.Context.MODE_PRIVATE)
@@ -110,7 +111,7 @@ fun HandwritingKeyboard(
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    val finalHeight = remember(heightScale) { (280 * heightScale).dp }
+    val finalHeight = remember(activeHeightScale) { (280 * activeHeightScale).dp }
 
     Column(
         modifier = Modifier

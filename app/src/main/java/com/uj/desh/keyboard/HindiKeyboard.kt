@@ -27,7 +27,8 @@ fun HindiKeyboard(
     fontViewModel: FontViewModel = remember { FontViewModel() },
     glowColor: Color? = null,
     lottieAsset: String? = null,
-    funcKeyTextColor: Color = textColor
+    funcKeyTextColor: Color = textColor,
+    currentLayout: String = "abc \u2192 \u0939\u093F\u0902\u0926\u0940"
 ) {
     EnglishKeyboard(
         onKeyPress = onKeyPress,
@@ -50,6 +51,7 @@ fun HindiKeyboard(
         fontViewModel = fontViewModel,
         glowColor = glowColor,
         lottieAsset = lottieAsset,
-        funcKeyTextColor = funcKeyTextColor
+        funcKeyTextColor = funcKeyTextColor,
+        currentLayout = currentLayout
     )
 }

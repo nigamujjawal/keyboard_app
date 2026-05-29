@@ -33,7 +33,8 @@ fun StickerKeyboard(
     onBack: () -> Unit,
     viewModel: StickerViewModel = remember { StickerViewModel() },
     keyColor: Color = Color.White,
-    funcKeyColor: Color = Color(0xFFDADCE0)
+    funcKeyColor: Color = Color(0xFFDADCE0),
+    heightScale: Float = 1.0f
 ) {
     val displayTextColor = if (textColor == Color.Unspecified) Color.Black else textColor
     val stickerUrls = viewModel.stickerUrls
@@ -41,12 +42,12 @@ fun StickerKeyboard(
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val settings = remember(context) { KeyboardSettings(context) }
-    var heightScale by remember { mutableStateOf(settings.keyboardHeightScale) }
+    var activeHeightScale by remember(heightScale) { mutableStateOf(heightScale) }
     
     DisposableEffect(context) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
             if (key == "keyboard_height_scale") {
-                heightScale = p?.getFloat(key, 1.0f) ?: 1.0f
+                activeHeightScale = p?.getFloat(key, 1.0f) ?: 1.0f
             }
         }
         val prefs = context.getSharedPreferences("keyboard_settings", android.content.Context.MODE_PRIVATE)
@@ -54,7 +55,13 @@ fun StickerKeyboard(
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    val finalHeight = remember(heightScale) { (280 * heightScale).dp }
+    val finalHeight = remember(activeHeightScale, isSearching) {
+        if (isSearching) {
+            maxOf((280 * activeHeightScale).dp, (176 * activeHeightScale + 66).dp)
+        } else {
+            (280 * activeHeightScale).dp
+        }
+    }
 
     Column(
         modifier = Modifier

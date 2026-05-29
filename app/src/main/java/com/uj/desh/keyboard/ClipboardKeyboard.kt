@@ -35,15 +35,16 @@ fun ClipboardKeyboard(
     context: Context,
     funcKeyColor: Color,
     viewModel: ClipboardHistoryViewModel? = null,
-    heightScale: Float = 1.0f
+    heightScale: Float = 1.0f,
+    keyboardHeight: androidx.compose.ui.unit.Dp = (280 * heightScale).dp
 ) {
     val historyItems = viewModel?.history ?: remember { mutableStateListOf<String>() }
     val pinnedItems = viewModel?.pinned ?: remember { mutableStateListOf<String>() }
-
+ 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height((280 * heightScale).dp)
+            .height(keyboardHeight)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         // Title Header Row

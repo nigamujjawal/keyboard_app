@@ -23,7 +23,8 @@ fun NumberPadKeyboard(
     keyColor: Color,
     funcKeyColor: Color,
     onFeedback: () -> Unit,
-    showBorders: Boolean = true
+    showBorders: Boolean = true,
+    heightScale: Float = 1.0f
 ) {
     Column(
         modifier = Modifier.padding(4.dp),
@@ -57,13 +58,13 @@ fun NumberPadKeyboard(
             }
 
             Column(modifier = Modifier.weight(1f).padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                GboardFuncKey(Modifier.fillMaxWidth().height(44.dp), onABC, funcKeyColor, showBorders = showBorders, onFeedback = onFeedback) {
+                GboardFuncKey(Modifier.fillMaxWidth().height((44 * heightScale).dp), onABC, funcKeyColor, showBorders = showBorders, onFeedback = onFeedback) {
                     Text("ABC", fontSize = 14.sp, color = textColor, fontWeight = FontWeight.Bold)
                 }
                 GboardKey(
                     text = ",", 
                     hint = "", 
-                    modifier = Modifier.fillMaxWidth().height(44.dp), 
+                    modifier = Modifier.fillMaxWidth().height((44 * heightScale).dp), 
                     onClick = { onKeyPress(",") }, 
                     bgColor = keyColor, 
                     textColor = textColor, 
@@ -71,10 +72,10 @@ fun NumberPadKeyboard(
                     showBorders = showBorders, 
                     isFuncKey = true
                 )
-                GboardFuncKey(Modifier.fillMaxWidth().height(44.dp), onDelete, funcKeyColor, true, showBorders = showBorders, onFeedback = onFeedback) {
+                GboardFuncKey(Modifier.fillMaxWidth().height((44 * heightScale).dp), onDelete, funcKeyColor, true, showBorders = showBorders, onFeedback = onFeedback) {
                     Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor)
                 }
-                GboardFuncKey(Modifier.fillMaxWidth().height(44.dp), onEnter, GboardTeal, showBorders = showBorders, onFeedback = onFeedback) {
+                GboardFuncKey(Modifier.fillMaxWidth().height((44 * heightScale).dp), onEnter, GboardTeal, showBorders = showBorders, onFeedback = onFeedback) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardReturn, null, tint = Color.White)
                 }
             }

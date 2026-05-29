@@ -19,11 +19,11 @@ class KeyboardSettings(context: Context) {
         set(value) = prefs.edit().putBoolean("show_key_borders", value).apply()
         
     var soundOnKey: Boolean
-        get() = prefs.getBoolean("sound_on_key", true)
+        get() = prefs.getBoolean("sound_on_key", false)
         set(value) = prefs.edit().putBoolean("sound_on_key", value).apply()
         
     var vibrateOnKey: Boolean
-        get() = prefs.getBoolean("vibrate_on_key", true)
+        get() = prefs.getBoolean("vibrate_on_key", false)
         set(value) = prefs.edit().putBoolean("vibrate_on_key", value).apply()
 
     var selectedThemeId: String
@@ -39,7 +39,7 @@ class KeyboardSettings(context: Context) {
         set(value) = prefs.edit().putString("background_image_uri", value).apply()
 
     var enableRgbWave: Boolean
-        get() = prefs.getBoolean("enable_rgb_wave", true)
+        get() = prefs.getBoolean("enable_rgb_wave", false)
         set(value) = prefs.edit().putBoolean("enable_rgb_wave", value).apply()
 
     var keyboardHeightScale: Float
@@ -63,11 +63,11 @@ class KeyboardSettings(context: Context) {
         set(value) = prefs.edit().putInt("keypress_vibration_duration", value).apply()
 
     var showEmojiRow: Boolean
-        get() = prefs.getBoolean("show_emoji_row", true)
+        get() = prefs.getBoolean("show_emoji_row", false)
         set(value) = prefs.edit().putBoolean("show_emoji_row", value).apply()
 
     var showNumberRow: Boolean
-        get() = prefs.getBoolean("show_number_row", true)
+        get() = prefs.getBoolean("show_number_row", false)
         set(value) = prefs.edit().putBoolean("show_number_row", value).apply()
 
     var emojiSuggestionsEnabled: Boolean

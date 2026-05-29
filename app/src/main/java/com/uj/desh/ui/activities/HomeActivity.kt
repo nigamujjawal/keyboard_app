@@ -45,8 +45,7 @@ class HomeActivity : ComponentActivity() {
         textToSpeech = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 Log.d("TTS", "TextToSpeech initialized successfully")
-                // Audio play करो जब initialization complete हो
-                playSuccessAudio(textToSpeech, this)
+                // playSuccessAudio(textToSpeech, this)
             } else {
                 Log.e("TTS", "TextToSpeech initialization failed")
             }

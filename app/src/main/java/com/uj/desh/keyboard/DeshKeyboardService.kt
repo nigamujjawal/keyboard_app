@@ -93,6 +93,15 @@ class DeshKeyboardService : InputMethodService() {
         }
     }
 
+    private val micReadyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == "com.uj.desh.MIC_READY") {
+                Log.d(TAG, "!!! Microphone permission granted, starting voice listening !!!")
+                handleVoiceClick()
+            }
+        }
+    }
+
     private fun processIncomingGif(uri: Uri) {
         Log.i(TAG, "!!! PROCESSING INCOMING GIF: $uri !!!")
         
@@ -218,6 +227,14 @@ class DeshKeyboardService : InputMethodService() {
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             registerReceiver(locationReadyReceiver, locFilter)
+        }
+
+        val micFilter = IntentFilter("com.uj.desh.MIC_READY")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(micReadyReceiver, micFilter, RECEIVER_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(micReadyReceiver, micFilter)
         }
         Log.i(TAG, "!!! Location system initialized !!!")
         Log.i(TAG, "!!! GIF communication system initialized !!!")
@@ -738,7 +755,12 @@ class DeshKeyboardService : InputMethodService() {
         }
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this, "Please enable Microphone permission in Settings", Toast.LENGTH_LONG).show()
+            val intent = Intent(this, PermissionRequestActivity::class.java).apply {
+                putExtra("request_mic", true)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            }
+            startActivity(intent)
             return
         }
 
@@ -750,6 +772,7 @@ class DeshKeyboardService : InputMethodService() {
         try {
             unregisterReceiver(gifResultReceiver)
             unregisterReceiver(locationReadyReceiver)
+            unregisterReceiver(micReadyReceiver)
         } catch (ignore: Exception) {}
         speechToTextHandler?.destroy()
         (inputLogicHandler as? InputLogicHandler)?.destroy()

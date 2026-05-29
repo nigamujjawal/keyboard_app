@@ -6,6 +6,7 @@ import android.provider.Settings.Secure
 import android.speech.tts.TextToSpeech
 import android.util.Log
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.shape.CircleShape
 
 private val OnboardingBackgroundBrush = Brush.verticalGradient(
     colorStops = arrayOf(
@@ -547,7 +549,7 @@ fun Step2Screen(
                         // Global Keyboard Option
                         SelectableKeyboardOptionLight(
                             label = "हिंदी",
-                            title = "Global Keyboard",
+                            title = "Samsung Keyboard",
                             isSelected = false
                         )
 
@@ -607,34 +609,28 @@ private fun SelectableKeyboardOptionLight(
                 .size(24.dp),
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .background(
-                        color = Color.Transparent,
-                        shape = RoundedCornerShape(10.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isSelected) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .background(
-                                color = Color(0xFF00BCD4),
-                                shape = RoundedCornerShape(5.dp)
-                            )
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .background(
-                                color = Color.Transparent,
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                    )
-                }
+            if (isSelected) {
+                // Cyan ring
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .border(
+                            width = 4.dp,
+                            color = Color(0xFF35D0D6),
+                            shape = CircleShape
+                        )
+                )
+            } else {
+                // Unselected gray circle
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .border(
+                            width = 2.dp,
+                            color = Color(0xFFCCCCCC),
+                            shape = CircleShape
+                        )
+                )
             }
         }
 

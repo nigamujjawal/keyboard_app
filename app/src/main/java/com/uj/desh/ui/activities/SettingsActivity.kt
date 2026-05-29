@@ -65,7 +65,7 @@ fun SettingsScreen(context: Context) {
             SettingsItem("Emojis, numbers & symbols", Icons.Outlined.SentimentSatisfied, onClick = {
                 context.startActivity(Intent(context, EmojiNumberSettingsActivity::class.java))
             }),
-            SettingsItem("Extra features", Icons.Outlined.AutoFixHigh),
+//            SettingsItem("Extra features", Icons.Outlined.AutoFixHigh),
             SettingsItem("Accessibility", Icons.Outlined.AccessibilityNew, onClick = {
                 context.startActivity(Intent(context, AccessibilityActivity::class.java))
             }),
