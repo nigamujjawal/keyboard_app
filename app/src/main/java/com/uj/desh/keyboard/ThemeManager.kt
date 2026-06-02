@@ -358,7 +358,16 @@ class ThemeManager(private val context: Context) {
             "crimson" to 0xFFB71C1C,
             "slate" to 0xFF455A64,
             "yellow" to 0xFFFBC02D,
-            "b&w" to 0xFF000000
+            "b&w" to 0xFF000000,
+            "mesh" to 0xFF8E24AA,
+            "abstract" to 0xFF00897B,
+            "camo" to 0xFF33691E,
+            "carbon_fiber" to 0xFF212121,
+            "honeycomb" to 0xFFFBC02D,
+            "wood_grain" to 0xFF8D6E63,
+            "marble" to 0xFFECEFF1,
+            "polka_dot" to 0xFFF8BBD0,
+            "chevron" to 0xFFB3E5FC
         )
         val colorHex = colorMap[themeId]
         if (colorHex != null) {

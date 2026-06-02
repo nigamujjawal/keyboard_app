@@ -1,0 +1,335 @@
+[
+  {
+    "id": "cricbuzz",
+    "name": "Cricbuzz",
+    "iconUrl": "https://play-lh.googleusercontent.com/DR77tjTRELjjz08osmWgvIFyUvkbQItRf0II8r-eaIzLDOH9YGxSIfIrcToj3IOriyc",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.cricbuzz.android",
+    "type": "App",
+    "category": "Sports",
+    "keywords": ["cricbuzz", "cricket", "cric", "ipl", "sports", "score", "match", "live", "t20", "odi", "test"]
+  },
+  {
+    "id": "cricketlive",
+    "name": "Cricket Live",
+    "iconUrl": "https://play-lh.googleusercontent.com/DR77tjTRELjjz08osmWgvIFyUvkbQItRf0II8r-eaIzLDOH9YGxSIfIrcToj3IOriyc",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.cricketlive",
+    "type": "App",
+    "category": "Sports",
+    "keywords": ["cricket", "cric", "live", "score", "match", "sports", "ipl", "t20"]
+  },
+  {
+    "id": "espncricinfo",
+    "name": "ESPNcricinfo",
+    "iconUrl": "https://play-lh.googleusercontent.com/DR77tjTRELjjz08osmWgvIFyUvkbQItRf0II8r-eaIzLDOH9YGxSIfIrcToj3IOriyc",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.espncricinfo.lite",
+    "type": "App",
+    "category": "Sports",
+    "keywords": ["espn", "cricinfo", "cricket", "cric", "sports", "score", "news", "ipl", "match"]
+  },
+  {
+    "id": "sportradar",
+    "name": "Sports Live",
+    "iconUrl": "https://play-lh.googleusercontent.com/DR77tjTRELjjz08osmWgvIFyUvkbQItRf0II8r-eaIzLDOH9YGxSIfIrcToj3IOriyc",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.sportradar",
+    "type": "App",
+    "category": "Sports",
+    "keywords": ["sports", "live", "score", "football", "basketball", "hockey", "tennis", "match"]
+  },
+  {
+    "id": "bgmi",
+    "name": "BGMI",
+    "iconUrl": "https://play-lh.googleusercontent.com/32pv9ST6NnzyYgJ6vY-f-A0-X4X4X4X4X4",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.pubg.imobile",
+    "type": "Game",
+    "category": "Gaming",
+    "keywords": ["bgmi", "pubg", "battleground", "battle", "game", "gaming", "shooter", "squad", "mobile"]
+  },
+  {
+    "id": "codmobile",
+    "name": "Call of Duty: Mobile",
+    "iconUrl": "https://play-lh.googleusercontent.com/32pv9ST6NnzyYgJ6vY-f-A0-X4X4X4X4X4",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.activision.callofduty.shooter",
+    "type": "Game",
+    "category": "Gaming",
+    "keywords": ["cod", "callofduty", "call", "duty", "game", "gaming", "shooter", "mobile", "warzone"]
+  },
+  {
+    "id": "freefire",
+    "name": "Garena Free Fire",
+    "iconUrl": "https://play-lh.googleusercontent.com/32pv9ST6NnzyYgJ6vY-f-A0-X4X4X4X4X4",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.dts.freefireth",
+    "type": "Game",
+    "category": "Gaming",
+    "keywords": ["freefire", "free", "fire", "garena", "game", "gaming", "battle", "shooter", "ff"]
+  },
+  {
+    "id": "asphalt9",
+    "name": "Asphalt 9: Legends",
+    "iconUrl": "https://play-lh.googleusercontent.com/32pv9ST6NnzyYgJ6vY-f-A0-X4X4X4X4X4",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.gameloft.android.ANMP.GloftA9H",
+    "type": "Game",
+    "category": "Gaming",
+    "keywords": ["asphalt", "racing", "race", "car", "game", "gaming", "speed", "legend", "drift"]
+  },
+  {
+    "id": "candycrush",
+    "name": "Candy Crush Saga",
+    "iconUrl": "https://play-lh.googleusercontent.com/32pv9ST6NnzyYgJ6vY-f-A0-X4X4X4X4X4",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.king.candycrushsaga",
+    "type": "Game",
+    "category": "Gaming",
+    "keywords": ["candy", "crush", "saga", "game", "gaming", "puzzle", "casual", "match"]
+  },
+  {
+    "id": "zomato",
+    "name": "Zomato: Food Delivery & Dining",
+    "iconUrl": "https://play-lh.googleusercontent.com/HJdzprqlCwh_8YNyhMBU6rIaGBGwxHXflZuuqI3iR4US7Jb-bSYiJk_DKV2la9SoBM0K",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.application.zomato",
+    "type": "App",
+    "category": "Food & Delivery",
+    "keywords": ["zomato", "food", "delivery", "order", "eat", "restaurant", "hunger", "dining", "pizza", "biryani"]
+  },
+  {
+    "id": "swiggy",
+    "name": "Swiggy: Food Delivery",
+    "iconUrl": "https://play-lh.googleusercontent.com/HJdzprqlCwh_8YNyhMBU6rIaGBGwxHXflZuuqI3iR4US7Jb-bSYiJk_DKV2la9SoBM0K",
+    "installUrl": "https://play.google.com/store/apps/details?id=in.swiggy.android",
+    "type": "App",
+    "category": "Food & Delivery",
+    "keywords": ["swiggy", "food", "delivery", "order", "eat", "restaurant", "hunger", "lunch", "dinner"]
+  },
+  {
+    "id": "dunkindonuts",
+    "name": "Dunkin'",
+    "iconUrl": "https://play-lh.googleusercontent.com/HJdzprqlCwh_8YNyhMBU6rIaGBGwxHXflZuuqI3iR4US7Jb-bSYiJk_DKV2la9SoBM0K",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.dunkindonuts.mobile",
+    "type": "App",
+    "category": "Food & Delivery",
+    "keywords": ["dunkin", "donut", "coffee", "food", "drink", "breakfast", "cafe"]
+  },
+  {
+    "id": "bajaj",
+    "name": "Bajaj Finserv: Loans, FD",
+    "iconUrl": "https://play-lh.googleusercontent.com/SQMu6ZSbyAEKzquD4kOMFf9PkbF9tdXGd8i1Jls5knvSkRT5nA_4cK1_bmesr2h7UQ",
+    "installUrl": "https://play.google.com/store/apps/details?id=org.altruist.bajajconnect",
+    "type": "App",
+    "category": "Finance",
+    "keywords": ["bajaj", "finserv", "loan", "emi", "finance", "fd", "credit", "borrow", "personal"]
+  },
+  {
+    "id": "moneyview",
+    "name": "Moneyview: UPI, Personal Loans",
+    "iconUrl": "https://play-lh.googleusercontent.com/DR77tjTRELjjz08osmWgvIFyUvkbQItRf0II8r-eaIzLDOH9YGxSIfIrcToj3IOriyc",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.whizdm.moneyview.loans",
+    "type": "App",
+    "category": "Finance",
+    "keywords": ["moneyview", "money", "loan", "personal", "finance", "upi", "credit", "borrow", "instant"]
+  },
+  {
+    "id": "ring",
+    "name": "RING: Instant Loan",
+    "iconUrl": "https://play-lh.googleusercontent.com/lQrsRJ7PT25f2J8n14Zp4j0695_2NIpIUEQpG6bEuljhk7oJ8q_GeA5iYgWm1DiDq0WFPBWP4iaJcXi4XPwoWCk",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.ideopages.unofin",
+    "type": "App",
+    "category": "Finance",
+    "keywords": ["ring", "kissht", "loan", "instant", "credit", "finance", "borrow", "emi", "cash"]
+  },
+  {
+    "id": "cheq",
+    "name": "CheQ: Credit Bill Payments",
+    "iconUrl": "https://play-lh.googleusercontent.com/SQMu6ZSbyAEKzquD4kOMFf9PkbF9tdXGd8i1Jls5knvSkRT5nA_4cK1_bmesr2h7UQ",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.cheq.app",
+    "type": "App",
+    "category": "Finance",
+    "keywords": ["cheq", "credit", "bill", "payment", "card", "finance", "due", "cashback"]
+  },
+  {
+    "id": "phonepe",
+    "name": "PhonePe",
+    "iconUrl": "https://play-lh.googleusercontent.com/SQMu6ZSbyAEKzquD4kOMFf9PkbF9tdXGd8i1Jls5knvSkRT5nA_4cK1_bmesr2h7UQ",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.phonepe.app",
+    "type": "App",
+    "category": "Finance",
+    "keywords": ["phonepe", "phone", "pay", "upi", "payment", "money", "transfer", "wallet", "recharge"]
+  },
+  {
+    "id": "paytm",
+    "name": "Paytm",
+    "iconUrl": "https://play-lh.googleusercontent.com/SQMu6ZSbyAEKzquD4kOMFf9PkbF9tdXGd8i1Jls5knvSkRT5nA_4cK1_bmesr2h7UQ",
+    "installUrl": "https://play.google.com/store/apps/details?id=net.one97.android",
+    "type": "App",
+    "category": "Finance",
+    "keywords": ["paytm", "pay", "upi", "wallet", "payment", "money", "recharge", "bill", "transfer"]
+  },
+  {
+    "id": "meesho",
+    "name": "Meesho: Online Shopping",
+    "iconUrl": "https://play-lh.googleusercontent.com/lQrsRJ7PT25f2J8n14Zp4j0695_2NIpIUEQpG6bEuljhk7oJ8q_GeA5iYgWm1DiDq0WFPBWP4iaJcXi4XPwoWCk",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.meesho.supply",
+    "type": "App",
+    "category": "Shopping",
+    "keywords": ["meesho", "shop", "shopping", "online", "buy", "discount", "fashion", "clothes", "sale"]
+  },
+  {
+    "id": "flipkart",
+    "name": "Flipkart: Online Shopping",
+    "iconUrl": "https://play-lh.googleusercontent.com/lQrsRJ7PT25f2J8n14Zp4j0695_2NIpIUEQpG6bEuljhk7oJ8q_GeA5iYgWm1DiDq0WFPBWP4iaJcXi4XPwoWCk",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.flipkart.android",
+    "type": "App",
+    "category": "Shopping",
+    "keywords": ["flipkart", "flip", "shop", "shopping", "online", "buy", "sale", "offer", "mobile", "electronics"]
+  },
+  {
+    "id": "amazon",
+    "name": "Amazon Shopping",
+    "iconUrl": "https://play-lh.googleusercontent.com/lQrsRJ7PT25f2J8n14Zp4j0695_2NIpIUEQpG6bEuljhk7oJ8q_GeA5iYgWm1DiDq0WFPBWP4iaJcXi4XPwoWCk",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.amazon.mShop.android.shopping",
+    "type": "App",
+    "category": "Shopping",
+    "keywords": ["amazon", "shop", "shopping", "online", "buy", "prime", "delivery", "offer", "deal", "electronics"]
+  },
+  {
+    "id": "snapdeal",
+    "name": "Snapdeal",
+    "iconUrl": "https://play-lh.googleusercontent.com/lQrsRJ7PT25f2J8n14Zp4j0695_2NIpIUEQpG6bEuljhk7oJ8q_GeA5iYgWm1DiDq0WFPBWP4iaJcXi4XPwoWCk",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.snapdeal.main",
+    "type": "App",
+    "category": "Shopping",
+    "keywords": ["snapdeal", "snap", "shop", "shopping", "online", "buy", "deal", "discount", "offer"]
+  },
+  {
+    "id": "groww",
+    "name": "Groww",
+    "iconUrl": "https://play-lh.googleusercontent.com/LHjOai6kf1IsstKNWO9jbMxD-ix_FVYaJSLodKCqYQdoFVzQBuV9z5txxzcTagQcyX8",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.nextbillion.groww",
+    "type": "App",
+    "category": "Investments",
+    "keywords": ["groww", "invest", "investment", "stock", "mutual", "fund", "sip", "trading", "share", "market"]
+  },
+  {
+    "id": "zerodha",
+    "name": "Zerodha: Stock Market Trading",
+    "iconUrl": "https://play-lh.googleusercontent.com/LHjOai6kf1IsstKNWO9jbMxD-ix_FVYaJSLodKCqYQdoFVzQBuV9z5txxzcTagQcyX8",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.zerodha.kite",
+    "type": "App",
+    "category": "Investments",
+    "keywords": ["zerodha", "kite", "stock", "trading", "invest", "investment", "market", "share", "nifty", "sensex"]
+  },
+  {
+    "id": "upstox",
+    "name": "Upstox: Stocks & Mutual Funds",
+    "iconUrl": "https://play-lh.googleusercontent.com/LHjOai6kf1IsstKNWO9jbMxD-ix_FVYaJSLodKCqYQdoFVzQBuV9z5txxzcTagQcyX8",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.upstox",
+    "type": "App",
+    "category": "Investments",
+    "keywords": ["upstox", "stock", "trading", "invest", "investment", "mutual", "fund", "market", "share", "demat"]
+  },
+  {
+    "id": "bhim",
+    "name": "Bhim UPI",
+    "iconUrl": "https://play-lh.googleusercontent.com/B5cNBA15IxjCT-8UTXEWgiPcGkJ1C07iHKwm2Hbs8xR3PnJvZ0swTag3abdC_Fj5OfnP",
+    "installUrl": "https://play.google.com/store/apps/details?id=in.org.npci.upiapp",
+    "type": "App",
+    "category": "Payments",
+    "keywords": ["bhim", "upi", "pay", "payment", "transfer", "money", "send", "receive", "bank"]
+  },
+  {
+    "id": "googlepay",
+    "name": "Google Pay",
+    "iconUrl": "https://play-lh.googleusercontent.com/B5cNBA15IxjCT-8UTXEWgiPcGkJ1C07iHKwm2Hbs8xR3PnJvZ0swTag3abdC_Fj5OfnP",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.google.android.apps.nbu.paisa.user",
+    "type": "App",
+    "category": "Payments",
+    "keywords": ["googlepay", "google", "gpay", "pay", "upi", "payment", "money", "transfer", "wallet", "recharge"]
+  },
+  {
+    "id": "astrotalk",
+    "name": "Astrotalk",
+    "iconUrl": "https://play-lh.googleusercontent.com/M8pX2p_eW_G9C6-6-6-6-6-6-6-6-6-6-6",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.astrotalk",
+    "type": "App",
+    "category": "Entertainment",
+    "keywords": ["astrotalk", "astro", "astrology", "horoscope", "kundli", "zodiac", "jyotish", "rashifal", "pandit"]
+  },
+  {
+    "id": "kukutv",
+    "name": "Kuku TV",
+    "iconUrl": "https://play-lh.googleusercontent.com/LHjOai6kf1IsstKNWO9jbMxD-ix_FVYaJSLodKCqYQdoFVzQBuV9z5txxzcTagQcyX8",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.kuku.tv",
+    "type": "App",
+    "category": "Entertainment",
+    "keywords": ["kuku", "kukutv", "web", "series", "show", "watch", "stream", "entertainment", "hindi", "desi"]
+  },
+  {
+    "id": "netflix",
+    "name": "Netflix",
+    "iconUrl": "https://play-lh.googleusercontent.com/M8pX2p_eW_G9C6-6-6-6-6-6-6-6-6-6-6",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.netflix.mediaclient",
+    "type": "App",
+    "category": "Entertainment",
+    "keywords": ["netflix", "movie", "series", "watch", "stream", "web", "entertainment", "show", "film", "binge"]
+  },
+  {
+    "id": "primevideo",
+    "name": "Prime Video",
+    "iconUrl": "https://play-lh.googleusercontent.com/M8pX2p_eW_G9C6-6-6-6-6-6-6-6-6-6-6",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.amazon.venezia",
+    "type": "App",
+    "category": "Entertainment",
+    "keywords": ["prime", "primevideo", "amazon", "movie", "series", "watch", "stream", "entertainment", "show", "film"]
+  },
+  {
+    "id": "youtube",
+    "name": "YouTube",
+    "iconUrl": "https://play-lh.googleusercontent.com/M8pX2p_eW_G9C6-6-6-6-6-6-6-6-6-6-6",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.google.android.youtube",
+    "type": "App",
+    "category": "Entertainment",
+    "keywords": ["youtube", "video", "watch", "stream", "music", "vlog", "channel", "yt", "shorts", "entertainment"]
+  },
+  {
+    "id": "whatsapp",
+    "name": "WhatsApp",
+    "iconUrl": "https://play-lh.googleusercontent.com/M8pX2p_eW_G9C6-6-6-6-6-6-6-6-6-6-6",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.whatsapp",
+    "type": "App",
+    "category": "Social",
+    "keywords": ["whatsapp", "whats", "chat", "message", "social", "call", "video", "group", "status", "share"]
+  },
+  {
+    "id": "telegram",
+    "name": "Telegram",
+    "iconUrl": "https://play-lh.googleusercontent.com/M8pX2p_eW_G9C6-6-6-6-6-6-6-6-6-6-6",
+    "installUrl": "https://play.google.com/store/apps/details?id=org.telegram.messenger",
+    "type": "App",
+    "category": "Social",
+    "keywords": ["telegram", "tele", "chat", "message", "social", "channel", "group", "bot", "call"]
+  },
+  {
+    "id": "instagram",
+    "name": "Instagram",
+    "iconUrl": "https://play-lh.googleusercontent.com/M8pX2p_eW_G9C6-6-6-6-6-6-6-6-6-6-6",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.instagram.android",
+    "type": "App",
+    "category": "Social",
+    "keywords": ["instagram", "insta", "social", "photo", "reel", "story", "follow", "like", "post", "share"]
+  },
+  {
+    "id": "notion",
+    "name": "Notion",
+    "iconUrl": "https://play-lh.googleusercontent.com/M8pX2p_eW_G9C6-6-6-6-6-6-6-6-6-6-6",
+    "installUrl": "https://play.google.com/store/apps/details?id=notion.id",
+    "type": "App",
+    "category": "Productivity",
+    "keywords": ["notion", "note", "notes", "productivity", "task", "work", "document", "organize", "plan", "write"]
+  },
+  {
+    "id": "evernote",
+    "name": "Evernote",
+    "iconUrl": "https://play-lh.googleusercontent.com/M8pX2p_eW_G9C6-6-6-6-6-6-6-6-6-6-6",
+    "installUrl": "https://play.google.com/store/apps/details?id=com.evernote",
+    "type": "App",
+    "category": "Productivity",
+    "keywords": ["evernote", "ever", "note", "notes", "productivity", "task", "work", "organize", "reminder", "write"]
+  }
+]

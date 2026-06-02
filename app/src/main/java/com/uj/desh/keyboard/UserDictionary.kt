@@ -32,7 +32,7 @@ class UserDictionary(context: Context) {
         // HeliSuggest is already initialised on a background thread, so this is safe.
         runBlocking(Dispatchers.IO) {
             try {
-                dao.findByPrefix("", limit = 5000).forEach {
+                dao.findByPrefix("", limit = 20000).forEach {
                     learnedWords[it.word] = it.frequency
                 }
                 Log.d(TAG, "Loaded ${learnedWords.size} user words from Room")

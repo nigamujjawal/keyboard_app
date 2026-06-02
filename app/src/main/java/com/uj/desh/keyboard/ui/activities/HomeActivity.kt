@@ -26,6 +26,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -139,6 +142,9 @@ fun HomeScreen(
     var selectedLayout by remember { mutableStateOf(settings.selectedLayout) }
     var selectedTab by remember { mutableStateOf(0) }       // 0=Layouts 1=Themes 2=Settings
     var testInputText by remember { mutableStateOf("") }
+    
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     val green = Color(0xFF2D7A5E)
     val lightGreen = Color(0xFFE8F5E9)
@@ -165,11 +171,33 @@ fun HomeScreen(
                     }
                 },
                 actions = {
+                    var showMenu by remember { mutableStateOf(false) }
                     IconButton(onClick = {}) {
                         Icon(Icons.Default.HelpOutline, null, tint = Color.Gray, modifier = Modifier.size(24.dp))
                     }
-                    IconButton(onClick = {}) {
-                        Icon(Icons.Default.MoreVert, null, tint = Color.Gray, modifier = Modifier.size(24.dp))
+                    Box {
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(Icons.Default.MoreVert, null, tint = Color.Gray, modifier = Modifier.size(24.dp))
+                        }
+                        DropdownMenu(
+                            expanded = showMenu,
+                            onDismissRequest = { showMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("About") },
+                                onClick = {
+                                    showMenu = false
+                                    context.startActivity(Intent(context, AboutActivity::class.java))
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Remove Ads") },
+                                onClick = {
+                                    showMenu = false
+                                    context.startActivity(Intent(context, PremiumActivity::class.java))
+                                }
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
@@ -230,6 +258,10 @@ fun HomeScreen(
                     onClick = {
                         selectedLayout = item.label
                         settings.selectedLayout = item.label
+                        if (item.id == "voice") {
+                            focusRequester.requestFocus()
+                            keyboardController?.show()
+                        }
                     },
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 )
@@ -249,7 +281,7 @@ fun HomeScreen(
                         OutlinedTextField(
                             value = testInputText,
                             onValueChange = { testInputText = it },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                             placeholder = { Text("Tap to see keyboard", color = Color(0xFFCCCCCC)) },
                             shape = RoundedCornerShape(12.dp),
                             colors = OutlinedTextFieldDefaults.colors(

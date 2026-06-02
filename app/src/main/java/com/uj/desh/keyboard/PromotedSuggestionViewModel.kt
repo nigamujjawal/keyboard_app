@@ -17,7 +17,8 @@ data class PromotedApp(
     val rating: String = "4.5",
     val downloads: String = "10M+",
     val isInstallable: Boolean = true,
-    val category: String = "General" // Category for preferences
+    val category: String = "General", // Category for preferences
+    val keywords: List<String> = emptyList()
 )
 
 data class UserPreference(
@@ -32,6 +33,10 @@ class PromotedSuggestionViewModel : ViewModel() {
     var searchQuery by mutableStateOf("")
     var isExpanded by mutableStateOf(true)
     var userPreferences by mutableStateOf<Map<String, UserPreference>>(emptyMap())
+
+    private val trie = Trie()
+    var isRemoteDataLoaded by mutableStateOf(false)
+        private set
 
     // Expanded hardcoded data with more suggestions
     private val allPromotedApps = listOf(
@@ -291,6 +296,11 @@ class PromotedSuggestionViewModel : ViewModel() {
         }
     }
 
+// Add these two fields at the top of your class (if not already added):
+// private val trie = Trie()
+// var isRemoteDataLoaded by mutableStateOf(false)
+//     private set
+
     fun getPromotedSuggestions(): List<PromotedApp> {
         // Only show for Play Store for now
         if (currentPackageName != "com.android.vending") return emptyList()
@@ -300,6 +310,27 @@ class PromotedSuggestionViewModel : ViewModel() {
             .filter { it.value.isEnabled }
             .map { it.key }
 
+        // ─────────────────────────────────────────────
+        // REMOTE TRIE PATH — active once S3 data loads
+        // ─────────────────────────────────────────────
+        if (isRemoteDataLoaded) {
+            // Too short → show default curated list from remote data
+            if (searchQuery.length < 2) {
+                return trie.search("a")                          // "a" exists in almost every app name
+                    .filter { it.category in enabledCategories }
+                    .distinctBy { it.id }
+                    .take(8)
+            }
+            // Trie handles ALL prefixes automatically — no manual startsWith needed
+            return trie.search(searchQuery.lowercase())
+                .filter { it.category in enabledCategories }
+                .distinctBy { it.id }
+                .take(5)
+        }
+
+        // ─────────────────────────────────────────────
+        // FALLBACK PATH — hardcoded data until S3 loads
+        // ─────────────────────────────────────────────
         val filteredByPreference = allPromotedApps.filter { it.category in enabledCategories }
 
         if (searchQuery.isEmpty()) {
@@ -351,6 +382,25 @@ class PromotedSuggestionViewModel : ViewModel() {
         }
     }
 
+
+    fun loadRemoteApps(apps: List<PromotedApp>) {
+        trie.clear()
+        apps.forEach { app ->
+            app.keywords.forEach { keyword ->
+                trie.insert(keyword, app)
+            }
+        }
+        // Merge any new categories from remote into user preferences
+        val remoteCategories = apps.map { it.category }.distinct()
+        val updated = userPreferences.toMutableMap()
+        remoteCategories.forEach { cat ->
+            if (!updated.containsKey(cat)) {
+                updated[cat] = UserPreference(cat, cat, isEnabled = true)
+            }
+        }
+        userPreferences = updated
+        isRemoteDataLoaded = true
+    }
     fun toggleCategoryPreference(categoryId: String) {
         val current = userPreferences[categoryId] ?: return
         userPreferences = userPreferences.toMutableMap().apply {

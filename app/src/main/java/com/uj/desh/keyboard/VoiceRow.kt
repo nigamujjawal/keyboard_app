@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -39,6 +40,28 @@ fun VoiceRow(
 ) {
     val context = LocalContext.current
     val googleBlue = Color(0xFF1A73E8)
+
+    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+    
+    val ring1Scale by infiniteTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.4f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ring1_scale"
+    )
+    
+    val ring2Scale by infiniteTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ring2_scale"
+    )
     
     Box(
         modifier = Modifier
@@ -93,57 +116,80 @@ fun VoiceRow(
                     Icon(Icons.Default.Settings, null, tint = textColor.copy(0.6f), modifier = Modifier.size(28.dp))
                 }
 
-                // Central Mic with Pulse
-                Box(contentAlignment = Alignment.Center) {
-                    if (voiceViewModel.voiceState == STTState.LISTENING) {
-                        val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-                        repeat(2) { i ->
-                            val scale by infiniteTransition.animateFloat(
-                                initialValue = 1f,
-                                targetValue = 2.0f,
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(1200, delayMillis = i * 600, easing = LinearOutSlowInEasing),
-                                    repeatMode = RepeatMode.Restart
-                                ),
-                                label = "pulse_$i"
-                            )
-                            val alpha by infiniteTransition.animateFloat(
-                                initialValue = 0.3f,
-                                targetValue = 0f,
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(1200, delayMillis = i * 600, easing = LinearOutSlowInEasing),
-                                    repeatMode = RepeatMode.Restart
-                                ),
-                                label = "alpha_$i"
-                            )
+                // Central Mic with Pulse & Status Badge
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    val isListening = voiceViewModel.voiceState == STTState.LISTENING
+                    
+                    Box(
+                        modifier = Modifier.size(160.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isListening) {
+                            // Outer Ring
                             Box(
                                 modifier = Modifier
-                                    .size(80.dp)
-                                    .graphicsLayer {
-                                        scaleX = scale
-                                        scaleY = scale
-                                        this.alpha = alpha
-                                    }
-                                    .background(googleBlue, CircleShape)
+                                    .size((80 * ring2Scale).dp)
+                                    .background(Color(0xFFE4F1F6).copy(alpha = 0.6f), CircleShape)
+                            )
+
+                            // Middle Ring
+                            Box(
+                                modifier = Modifier
+                                    .size((80 * ring1Scale).dp)
+                                    .background(Color(0xFF98C5DF).copy(alpha = 0.8f), CircleShape)
+                            )
+                        }
+
+                        // The Blue Mic Button
+                        val darkBlue = Color(0xFF2B5EAE)
+                        val lightBlueIcon = Color(0xFFA2BCE8)
+
+                        Box(
+                            modifier = Modifier
+                                .size(80.dp)
+                                .clip(CircleShape)
+                                .background(if (isListening) darkBlue else textColor.copy(0.1f))
+                                .clickable { onToggle() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Mic,
+                                contentDescription = null,
+                                tint = if (isListening) lightBlueIcon else textColor.copy(0.5f),
+                                modifier = Modifier.size(40.dp)
                             )
                         }
                     }
-
-                    // The Blue Mic Button
+                    
+                    Spacer(modifier = Modifier.height(10.dp))
+                    
+                    // Clear visual indicator badge
                     Box(
                         modifier = Modifier
-                            .size(80.dp)
-                            .clip(CircleShape)
-                            .background(if (voiceViewModel.voiceState == STTState.LISTENING) googleBlue else textColor.copy(0.1f))
-                            .clickable { onToggle() },
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isListening) Color(0xFFE8F5E9) else Color(0xFFFFEBEE))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Mic,
-                            contentDescription = null,
-                            tint = if (voiceViewModel.voiceState == STTState.LISTENING) Color.White else textColor.copy(0.5f),
-                            modifier = Modifier.size(40.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .background(
+                                        color = if (isListening) Color(0xFF4CAF50) else Color(0xFFF44336),
+                                        shape = CircleShape
+                                    )
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isListening) "MIC ON" else "MIC OFF",
+                                color = if (isListening) Color(0xFF2E7D32) else Color(0xFFC62828),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
 

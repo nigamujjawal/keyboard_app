@@ -4,71 +4,78 @@ import android.content.Context
 import android.util.Log
 import com.uj.desh.keyboard.db.BigramEntity
 import com.uj.desh.keyboard.db.KeyboardDatabase
+import com.uj.desh.keyboard.db.TrigramEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
-/**
- * Predicts the next word based on the previous word (Bigrams).
- *
- * Storage: Jetpack Room SQLite (replaced SharedPreferences).
- * Bigrams are cached in memory for instant lookups; DB writes are async
- * so typing latency is unaffected even for power users with large bigram tables.
- */
 class NgramPredictor(context: Context) {
-    private val TAG = "NgramPredictor"
 
-    private val dao = KeyboardDatabase.getInstance(context).bigramDao()
+    private val bigramDao = KeyboardDatabase.getInstance(context).bigramDao()
+    private val trigramDao = KeyboardDatabase.getInstance(context).trigramDao()
 
-    // In-memory bigram map: PrevWord -> (NextWord -> Frequency)
     private val bigrams = mutableMapOf<String, MutableMap<String, Int>>()
+    // trigrams: "word1|word2" → (nextWord → frequency)
+    private val trigrams = mutableMapOf<String, MutableMap<String, Int>>()
 
     private val ioScope = CoroutineScope(Dispatchers.IO)
 
     init {
-        // Pre-warm cache from DB once on a background-safe thread.
         runBlocking(Dispatchers.IO) {
-            try {
-                dao.getAll().forEach { entity ->
-                    bigrams.getOrPut(entity.prevWord) { mutableMapOf() }[entity.nextWord] = entity.frequency
-                }
-                Log.d(TAG, "Loaded ${bigrams.size} bigram groups from Room")
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to pre-warm bigram cache", e)
+            // load bigrams
+            bigramDao.getAll().forEach { entity ->
+                bigrams.getOrPut(entity.prevWord) { mutableMapOf() }[entity.nextWord] = entity.frequency
+            }
+            // load trigrams
+            trigramDao.getAll().forEach { entity ->
+                val key = "${entity.word1}|${entity.word2}"
+                trigrams.getOrPut(key) { mutableMapOf() }[entity.nextWord] = entity.frequency
             }
         }
     }
 
-    /**
-     * Learns a sequence of two words.
-     * In-memory map updated immediately; DB write is fire-and-forget.
-     */
+    // Call this with TWO previous words now
     fun learnBigram(prev: String, current: String) {
         if (prev.isEmpty() || current.isEmpty()) return
         val p = prev.lowercase()
         val c = current.lowercase()
-
         val nextMap = bigrams.getOrPut(p) { mutableMapOf() }
         val freq = (nextMap[c] ?: 0) + 1
         nextMap[c] = freq
-
         ioScope.launch {
-            try {
-                dao.upsert(BigramEntity(prevWord = p, nextWord = c, frequency = freq))
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to persist bigram: $p|$c", e)
-            }
+            bigramDao.upsert(BigramEntity(prevWord = p, nextWord = c, frequency = freq))
         }
     }
 
-    /**
-     * Gets predictions for the next word given the previous word.
-     */
-    fun getNextWordPredictions(prev: String, limit: Int = 3): List<String> {
+    // NEW: learn trigram from 3 consecutive words
+    fun learnTrigram(word1: String, word2: String, next: String) {
+        if (word1.isEmpty() || word2.isEmpty() || next.isEmpty()) return
+        val w1 = word1.lowercase()
+        val w2 = word2.lowercase()
+        val n = next.lowercase()
+        val key = "$w1|$w2"
+        val nextMap = trigrams.getOrPut(key) { mutableMapOf() }
+        val freq = (nextMap[n] ?: 0) + 1
+        nextMap[n] = freq
+        ioScope.launch {
+            trigramDao.upsert(TrigramEntity(word1 = w1, word2 = w2, nextWord = n, frequency = freq))
+        }
+    }
+
+    // NEW: predict using last 2 words (more accurate)
+    fun getTrigramPredictions(word1: String, word2: String, limit: Int = 5): List<String> {
+        val key = "${word1.lowercase()}|${word2.lowercase()}"
+        val nextMap = trigrams[key] ?: return emptyList()
+        return nextMap.toList()
+            .sortedByDescending { it.second }
+            .take(limit)
+            .map { it.first }
+    }
+
+    fun getNextWordPredictions(prev: String, limit: Int = 5): List<String> {
         val p = prev.lowercase()
         val nextMap = bigrams[p] ?: return emptyList()
-
         return nextMap.toList()
             .sortedByDescending { it.second }
             .take(limit)

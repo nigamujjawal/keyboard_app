@@ -29,11 +29,16 @@ class HeliSuggest(private val context: Context) {
     /**
      * Main entry point for suggestions while typing a word.
      */
-    fun getSuggestions(currentWord: String, prevWord: String? = null, isPhoneticMode: Boolean = false): List<String> {
+    fun getSuggestions(
+        currentWord: String,
+        prevWord: String? = null,
+        isPhoneticMode: Boolean = false,
+        secondPrevWord: String?
+    ): List<String> {
         if (currentWord.isEmpty()) {
             // If typing is empty, provide next-word predictions
             return if (prevWord != null) {
-                ngramPredictor.getNextWordPredictions(prevWord)
+                ngramPredictor.getNextWordPredictions(prevWord, limit = 5)
             } else {
                 emptyList()
             }
@@ -58,7 +63,7 @@ class HeliSuggest(private val context: Context) {
 
         // 4. Next-Word Prediction (Proactive: if the word is already complete, suggest what follows)
         if (prevWord != null && (DictionaryData.wordSet.contains(normalized) || userDict.getSuggestions(normalized, 1).isNotEmpty())) {
-             val predictions = ngramPredictor.getNextWordPredictions(normalized)
+            val predictions = ngramPredictor.getNextWordPredictions(normalized, limit = 5)
              results.addAll(predictions)
         }
 
@@ -85,7 +90,7 @@ class HeliSuggest(private val context: Context) {
     /**
      * Learns when a word is committed.
      */
-    fun onWordCommitted(word: String, prevWord: String?) {
+    fun onWordCommitted(word: String, prevWord: String?, secondLastCommittedWord: String?) {
         if (word.length > 1) {
             userDict.learnWord(word)
             if (prevWord != null) {

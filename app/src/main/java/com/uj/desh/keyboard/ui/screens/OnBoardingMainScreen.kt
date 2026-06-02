@@ -559,7 +559,7 @@ fun Step2Screen(
                         SelectableKeyboardOptionLight(
                             label = "English (UK)",
                             title = "Gboard",
-                            isSelected = true
+                            isSelected = false
                         )
 
                         Spacer(modifier = Modifier.height(8.dp))
@@ -568,7 +568,7 @@ fun Step2Screen(
                         SelectableKeyboardOptionLight(
                             label = "English (United States)",
                             title = "Global Keyboard",
-                            isSelected = false
+                            isSelected = true
                         )
 
                         Spacer(modifier = Modifier.height(16.dp))
@@ -765,133 +765,92 @@ fun CompletionScreen(onNavigateHome: () -> Unit) {
 }
 
 @Composable
+
 private fun KeyboardDisplay() {
+    val rows = listOf(
+        listOf("क", "ख", "ग", "घ", "च", "छ", "ज", "झ"),
+        listOf("ट", "ठ", "ड", "ढ", "त", "थ", "द", "ध"),
+        listOf("न", "प", "फ", "ब", "भ", "म", "य", "र")
+    )
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                color = Color(0xFF2C2C2C),
-                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-            )
-            .padding(8.dp)
+            .background(Color(0xFF2C2C2C), RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        // Top toolbar
+        // Suggestion bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .background(Color(0xFF1E1E1E), RoundedCornerShape(6.dp))
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .background(
-                        color = Color(0xFF444444),
-                        shape = RoundedCornerShape(6.dp)
-                    )
-            )
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .background(
-                        color = Color(0xFF444444),
-                        shape = RoundedCornerShape(6.dp)
-                    )
-            )
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .background(
-                        color = Color(0xFF444444),
-                        shape = RoundedCornerShape(6.dp)
-                    )
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .background(
-                        color = Color(0xFF444444),
-                        shape = RoundedCornerShape(6.dp)
-                    )
-            )
+            listOf("नमस्ते", "आप", "कैसे").forEachIndexed { index, word ->
+                Text(text = word, fontSize = 12.sp, color = Color.White)
+                if (index < 2) {
+                    Box(modifier = Modifier.width(0.5.dp).height(14.dp).background(Color(0xFF555555)))
+                }
+            }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // Keyboard rows - simplified
-        repeat(3) {
+        // Hindi letter rows
+        rows.forEach { row ->
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
             ) {
-                repeat(10) {
+                row.forEach { key ->
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
-                            .background(
-                                color = Color(0xFF444444),
-                                shape = RoundedCornerShape(4.dp)
-                            ),
+                            .size(width = 30.dp, height = 34.dp)
+                            .background(Color(0xFF3D3D3D), RoundedCornerShape(5.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = ('A' + (it % 26)).toString(),
-                            fontSize = 10.sp,
-                            color = Color.White
-                        )
+                        Text(text = key, fontSize = 12.sp, color = Color.White)
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // Bottom row with special keys
+        // Bottom row: shift | space | backspace
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 2.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .background(
-                        color = Color(0xFF5A6A7A),
-                        shape = RoundedCornerShape(4.dp)
-                    )
-            )
+                    .width(40.dp).height(34.dp)
+                    .background(Color(0xFF555555), RoundedCornerShape(5.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = "⇧", fontSize = 14.sp, color = Color.White)
+            }
+
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .background(
-                        color = Color(0xFF444444),
-                        shape = RoundedCornerShape(4.dp)
-                    )
-            )
-            Text(
-                text = "English",
-                fontSize = 10.sp,
-                color = Color.White,
-                modifier = Modifier.weight(1f)
-            )
+                    .weight(1f).height(34.dp)
+                    .background(Color(0xFF4A4A4A), RoundedCornerShape(16.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = "English", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+            }
+
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .background(
-                        color = Color(0xFF5A6A7A),
-                        shape = RoundedCornerShape(4.dp)
-                    )
-            )
+                    .width(40.dp).height(34.dp)
+                    .background(Color(0xFF555555), RoundedCornerShape(5.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = "⌫", fontSize = 14.sp, color = Color.White)
+            }
         }
     }
 }
-
 // ============ MAIN ONBOARDING WITH COMPLETE NAVIGATION ============
 @Composable
 fun OnboardingMainScreen(

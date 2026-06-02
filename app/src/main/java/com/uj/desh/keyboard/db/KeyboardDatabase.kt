@@ -12,15 +12,19 @@ import androidx.room.RoomDatabase
  * Version history:
  *  1 — Initial schema: user_words + bigrams
  */
+
+
 @Database(
-    entities = [UserWordEntity::class, BigramEntity::class],
-    version = 1,
+    entities = [UserWordEntity::class, BigramEntity::class, TrigramEntity::class],
+    version = 2,                          // ← bump version
     exportSchema = false
 )
+
 abstract class KeyboardDatabase : RoomDatabase() {
 
     abstract fun userWordDao(): UserWordDao
     abstract fun bigramDao(): BigramDao
+    abstract fun trigramDao(): TrigramDao
 
     companion object {
         @Volatile

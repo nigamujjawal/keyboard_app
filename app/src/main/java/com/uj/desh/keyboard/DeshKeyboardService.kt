@@ -209,6 +209,19 @@ class DeshKeyboardService : InputMethodService() {
             }
         )
 
+        scope.launch {
+            try {
+                val repo = ClientAppRepository(this@DeshKeyboardService)
+                repo.loadApps()?.let { apps ->
+                    promotedViewModel.loadRemoteApps(apps)
+                    Log.d(TAG, "Promoted apps loaded from remote: ${apps.size}")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to load promoted apps: ${e.message}")
+                // ViewModel keeps using hardcoded fallback — no crash
+            }
+        }
+
         // Ensure SuggestionEngine is initialized (idempotent - safe to call even if App.onCreate already did it)
         SuggestionEngine.init(this)
         
@@ -243,13 +256,12 @@ class DeshKeyboardService : InputMethodService() {
             setCallback(object : SpeechToTextCallback {
                 override fun onSpeechResult(result: String) {
                     inputLogicHandler.commitFinalText(result)
-                    // Auto-restart for continuous listening if view is still open
-                    if (voiceViewModel.isVoiceVisible) {
+                    // Auto-restart for continuous listening if view is still open and not manually paused
+                    if (voiceViewModel.isVoiceVisible && voiceViewModel.voiceState != STTState.IDLE) {
                         scope.launch {
                             // Fast restart to keep it seamless
                             delay(200) 
-                            if (voiceViewModel.isVoiceVisible) {
-                                // DO NOT change state to IDLE/PROCESSING here, keep it LISTENING in UI
+                            if (voiceViewModel.isVoiceVisible && voiceViewModel.voiceState != STTState.IDLE) {
                                 speechToTextHandler?.startListening(getSpeechLanguageCode())
                             }
                         }
@@ -261,13 +273,13 @@ class DeshKeyboardService : InputMethodService() {
                 override fun onSpeechError(error: String) {
                     // Automatically restart for common temporary timeout or match errors in continuous mode
                     val isRecoverable = error.contains("timeout", ignoreCase = true) || 
-                                      error.contains("No match", ignoreCase = true) ||
-                                      error.contains("Network", ignoreCase = true)
+                                       error.contains("No match", ignoreCase = true) ||
+                                       error.contains("Network", ignoreCase = true)
 
-                    if (voiceViewModel.isVoiceVisible && isRecoverable) {
+                    if (voiceViewModel.isVoiceVisible && isRecoverable && voiceViewModel.voiceState != STTState.IDLE) {
                         scope.launch {
                             delay(200)
-                            if (voiceViewModel.isVoiceVisible) {
+                            if (voiceViewModel.isVoiceVisible && voiceViewModel.voiceState != STTState.IDLE) {
                                 speechToTextHandler?.startListening(getSpeechLanguageCode())
                             }
                         }
@@ -280,14 +292,16 @@ class DeshKeyboardService : InputMethodService() {
 
                 override fun onListeningStarted() {
                     // Only update if we aren't already listening (prevents UI flicker)
-                    if (voiceViewModel.voiceState != STTState.LISTENING) {
+                    if (voiceViewModel.voiceState != STTState.LISTENING && voiceViewModel.voiceState != STTState.IDLE) {
                         voiceViewModel.onStateChange(STTState.LISTENING)
                     }
                 }
 
                 override fun onListeningEnded() {
                     // If we are in continuous mode, don't show "Processing" unless it's a manual stop
-                    if (voiceViewModel.isVoiceVisible) {
+                    if (voiceViewModel.voiceState == STTState.IDLE) {
+                        // It's a manual stop, keep it IDLE/OFF
+                    } else if (voiceViewModel.isVoiceVisible) {
                         // Keep it looking like it's listening to the user
                     } else if (voiceViewModel.voiceState == STTState.LISTENING) {
                         voiceViewModel.onStateChange(STTState.PROCESSING)
@@ -295,12 +309,16 @@ class DeshKeyboardService : InputMethodService() {
                 }
 
                 override fun onPartialResults(partial: String) {
-                    voiceViewModel.updatePartialText(partial)
-                    inputLogicHandler.setPartialText(partial)
+                    if (voiceViewModel.voiceState != STTState.IDLE) {
+                        voiceViewModel.updatePartialText(partial)
+                        inputLogicHandler.setPartialText(partial)
+                    }
                 }
                 
                 override fun onRmsChanged(rmsdB: Float) {
-                    voiceViewModel.updateVolume(rmsdB)
+                    if (voiceViewModel.voiceState != STTState.IDLE) {
+                        voiceViewModel.updateVolume(rmsdB)
+                    }
                 }
             })
         }
@@ -744,12 +762,17 @@ class DeshKeyboardService : InputMethodService() {
 
 
     private fun getSpeechLanguageCode(): String {
-        val isHindi = inputLogicHandler.isPhoneticMode || KeyboardSettings(this).selectedLayout.contains("hindi", ignoreCase = true)
+        val layout = KeyboardSettings(this).selectedLayout.lowercase()
+        val isHindi = inputLogicHandler.isPhoneticMode || 
+                      layout.contains("hindi") || 
+                      layout.contains("हिंदी") || 
+                      layout.contains("अक्षर")
         return if (isHindi) "hi-IN" else "en-US"
     }
 
     private fun handleVoiceClick() {
         if (voiceViewModel.voiceState == STTState.LISTENING) {
+            voiceViewModel.onStateChange(STTState.IDLE)
             speechToTextHandler?.stopListening()
             return
         }
@@ -764,6 +787,7 @@ class DeshKeyboardService : InputMethodService() {
             return
         }
 
+        voiceViewModel.onStateChange(STTState.LISTENING)
         speechToTextHandler?.startListening(getSpeechLanguageCode())
     }
 

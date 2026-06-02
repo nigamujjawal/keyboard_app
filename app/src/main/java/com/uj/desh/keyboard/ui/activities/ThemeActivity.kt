@@ -230,10 +230,10 @@ fun ThemeScreen(context: Context) {
                 title = "Cars & Bikes",
                 initialThemes = listOf(
                     ThemePreview("Sport Car", imageUri = "https://images.unsplash.com/photo-1503376780353-7e6692767b70", type = ThemeType.IMAGE, hasDownload = true),
-                    ThemePreview("Motorbike", imageUri = "https://images.unsplash.com/photo-1558981403-c5f9899a28bc", type = ThemeType.IMAGE, hasDownload = true)
+                    ThemePreview("Motorbike", imageUri = "https://images.unsplash.com/photo-1558981403-c5f9899a28bc", type = ThemeType.IMAGE, hasDownload = true),
+                    ThemePreview("Vintage Muscle", imageUri = "https://images.unsplash.com/photo-1583121274602-3e2820c69888", type = ThemeType.IMAGE, hasDownload = true)
                 ),
                 moreThemes = listOf(
-                    ThemePreview("Vintage Muscle", imageUri = "https://images.unsplash.com/photo-1583121274602-3e2820c69888", type = ThemeType.IMAGE, hasDownload = true),
                     ThemePreview("Superbike Track", imageUri = "https://images.unsplash.com/photo-1568772585407-9361f9bf3a87", type = ThemeType.IMAGE, hasDownload = true),
                     ThemePreview("Offroad Jeep", imageUri = "https://images.unsplash.com/photo-1533473359331-0135ef1b58bf", type = ThemeType.IMAGE, hasDownload = true),
                     ThemePreview("Cruiser Motorcycle", imageUri = "https://images.unsplash.com/photo-1485965120184-e220f721d03e", type = ThemeType.IMAGE, hasDownload = true),
@@ -247,10 +247,10 @@ fun ThemeScreen(context: Context) {
                 title = "Other",
                 initialThemes = listOf(
                     ThemePreview("Space", imageUri = "https://images.unsplash.com/photo-1446776811953-b23d57bd21aa", type = ThemeType.IMAGE, hasDownload = true),
-                    ThemePreview("Nature", imageUri = "https://images.unsplash.com/photo-1472214103451-9374bd1c798e", type = ThemeType.IMAGE, hasDownload = true)
+                    ThemePreview("Nature", imageUri = "https://images.unsplash.com/photo-1472214103451-9374bd1c798e", type = ThemeType.IMAGE, hasDownload = true),
+                    ThemePreview("Abstract Ink", imageUri = "https://images.unsplash.com/photo-1541701494587-cb58502866ab", type = ThemeType.IMAGE, hasDownload = true)
                 ),
                 moreThemes = listOf(
-                    ThemePreview("Abstract Ink", imageUri = "https://images.unsplash.com/photo-1541701494587-cb58502866ab", type = ThemeType.IMAGE, hasDownload = true),
                     ThemePreview("Pastel Gradient", imageUri = "https://images.unsplash.com/photo-1557683316-973673baf926", type = ThemeType.IMAGE, hasDownload = true),
                     ThemePreview("Retro Vaporwave", imageUri = "https://images.unsplash.com/photo-1508739773434-c26b3d09e071", type = ThemeType.IMAGE, hasDownload = true)
                 )
@@ -259,10 +259,10 @@ fun ThemeScreen(context: Context) {
                 title = "High Contrast",
                 initialThemes = listOf(
                     ThemePreview("B&W", Color.Black, isDark = true),
-                    ThemePreview("Yellow", Color.Yellow, isDark = false)
+                    ThemePreview("Yellow", Color.Yellow, isDark = false),
+                    ThemePreview("HC Blue", Color(0xFF0D47A1), isDark = true)
                 ),
                 moreThemes = listOf(
-                    ThemePreview("HC Blue", Color(0xFF0D47A1), isDark = true),
                     ThemePreview("HC Green", Color(0xFF1B5E20), isDark = true)
                 )
             )
@@ -318,28 +318,52 @@ fun ThemeScreen(context: Context) {
             ) {
                 item { SectionHeader("My themes") }
                 item {
-                    Row(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        AddPhotoCard(onClick = { imagePickerLauncher.launch("image/*") })
-                        Spacer(modifier = Modifier.width(12.dp))
-                        ThemeCard(
-                            ThemePreview("Last Photo", type = ThemeType.IMAGE, imageUri = selectedThemeUri),
-                            showBorders,
-                            selectedThemeId = selectedThemeId,
-                            onThemeSelected = { id, uri, name ->
-                                backupThemeId = settings.selectedThemeId
-                                backupThemeName = settings.selectedTheme
-                                backupImageUri = settings.backgroundImageUri
-                                backupShowBorders = settings.showKeyBorders
-                                backupEnableRgbWave = settings.enableRgbWave
-                                
-                                tempThemeName = name
-                                
-                                selectedThemeId = id
-                                selectedThemeUri = uri
-                                
-                                showPreviewSheet = true
+                    val lastPhotos = settings.pickedPhotoUris
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        val items = mutableListOf<@Composable () -> Unit>()
+                        items.add { AddPhotoCard(onClick = { imagePickerLauncher.launch("image/*") }) }
+                        lastPhotos.forEachIndexed { index, uriStr ->
+                            items.add {
+                                ThemeCard(
+                                    ThemePreview("Photo ${index + 1}", type = ThemeType.IMAGE, imageUri = uriStr),
+                                    showBorders,
+                                    selectedThemeId = selectedThemeId,
+                                    selectedThemeUri = selectedThemeUri,
+                                    onThemeSelected = { id, uri, name ->
+                                        backupThemeId = settings.selectedThemeId
+                                        backupThemeName = settings.selectedTheme
+                                        backupImageUri = settings.backgroundImageUri
+                                        backupShowBorders = settings.showKeyBorders
+                                        backupEnableRgbWave = settings.enableRgbWave
+                                        
+                                        tempThemeName = "Last Photo"
+                                        selectedThemeId = "last_photo"
+                                        selectedThemeUri = uri
+                                        
+                                        showPreviewSheet = true
+                                    }
+                                )
                             }
-                        )
+                        }
+                        
+                        items.chunked(3).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                rowItems.forEach { item ->
+                                    Box(modifier = Modifier.weight(1f)) { item() }
+                                }
+                                if (rowItems.size < 3) {
+                                    repeat(3 - rowItems.size) { Spacer(modifier = Modifier.weight(1f)) }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -353,74 +377,46 @@ fun ThemeScreen(context: Context) {
                             category.initialThemes
                         }
                         
-                        if (isExpanded) {
-                            val chunkedThemes = currentThemesList.chunked(3)
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                chunkedThemes.forEach { rowThemes ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        rowThemes.forEach { theme ->
-                                            ThemeCard(
-                                                theme = theme,
-                                                showBorders = showBorders,
-                                                selectedThemeId = selectedThemeId,
-                                                onThemeSelected = { id, uri, name ->
-                                                    backupThemeId = settings.selectedThemeId
-                                                    backupThemeName = settings.selectedTheme
-                                                    backupImageUri = settings.backgroundImageUri
-                                                    backupShowBorders = settings.showKeyBorders
-                                                    backupEnableRgbWave = settings.enableRgbWave
-                                                    
-                                                    tempThemeName = name
-                                                    
-                                                    selectedThemeId = id
-                                                    selectedThemeUri = uri
-                                                    
-                                                    showPreviewSheet = true
-                                                },
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                        if (rowThemes.size < 3) {
-                                            repeat(3 - rowThemes.size) {
-                                                Spacer(modifier = Modifier.weight(1f))
-                                            }
+                        val chunkedThemes = currentThemesList.chunked(3)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            chunkedThemes.forEach { rowThemes ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    rowThemes.forEach { theme ->
+                                        ThemeCard(
+                                            theme = theme,
+                                            showBorders = showBorders,
+                                            selectedThemeId = selectedThemeId,
+                                            selectedThemeUri = selectedThemeUri,
+                                            onThemeSelected = { id, uri, name ->
+                                                backupThemeId = settings.selectedThemeId
+                                                backupThemeName = settings.selectedTheme
+                                                backupImageUri = settings.backgroundImageUri
+                                                backupShowBorders = settings.showKeyBorders
+                                                backupEnableRgbWave = settings.enableRgbWave
+                                                
+                                                tempThemeName = name
+                                                
+                                                selectedThemeId = id
+                                                selectedThemeUri = uri
+                                                
+                                                showPreviewSheet = true
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (rowThemes.size < 3) {
+                                        repeat(3 - rowThemes.size) {
+                                            Spacer(modifier = Modifier.weight(1f))
                                         }
                                     }
-                                }
-                            }
-                        } else {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                items(currentThemesList) { theme ->
-                                    ThemeCard(
-                                        theme,
-                                        showBorders,
-                                        selectedThemeId = selectedThemeId,
-                                        onThemeSelected = { id, uri, name ->
-                                            backupThemeId = settings.selectedThemeId
-                                            backupThemeName = settings.selectedTheme
-                                            backupImageUri = settings.backgroundImageUri
-                                            backupShowBorders = settings.showKeyBorders
-                                            backupEnableRgbWave = settings.enableRgbWave
-                                            
-                                            tempThemeName = name
-                                            
-                                            selectedThemeId = id
-                                            selectedThemeUri = uri
-                                            
-                                            showPreviewSheet = true
-                                        }
-                                    )
                                 }
                             }
                         }
@@ -493,6 +489,12 @@ fun ThemeScreen(context: Context) {
                                 settings.backgroundImageUri = selectedThemeUri
                                 settings.showKeyBorders = showBorders
                                 settings.enableRgbWave = enableRgbWave
+                                
+                                if (selectedThemeId == "last_photo" && selectedThemeUri != null) {
+                                    val currentList = settings.pickedPhotoUris
+                                    val updatedList = (listOf(selectedThemeUri!!) + currentList).distinct().take(2)
+                                    settings.pickedPhotoUris = updatedList
+                                }
                                 
                                 showPreviewSheet = false
                                 Toast.makeText(context, "Theme applied!", Toast.LENGTH_SHORT).show()
@@ -662,7 +664,8 @@ fun ThemeCard(
     showBorders: Boolean,
     selectedThemeId: String,
     onThemeSelected: (String, String?, String) -> Unit,
-    modifier: Modifier = Modifier.width(100.dp)
+    modifier: Modifier = Modifier.width(100.dp),
+    selectedThemeUri: String? = null
 ) {
     val context = LocalContext.current
     val settings = remember { KeyboardSettings(context) }
@@ -694,7 +697,7 @@ fun ThemeCard(
         }
     }
     
-    val isSelected = selectedThemeId == themeId
+    val isSelected = selectedThemeId == themeId || (selectedThemeId == "last_photo" && theme.imageUri != null && theme.imageUri == selectedThemeUri)
     
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
         Box(

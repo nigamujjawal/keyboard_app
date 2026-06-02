@@ -81,5 +81,9 @@ class KeyboardSettings(context: Context) {
     var highContrastThemeOption: Int
         get() = prefs.getInt("high_contrast_theme_option", 1)
         set(value) = prefs.edit().putInt("high_contrast_theme_option", value).apply()
+
+    var pickedPhotoUris: List<String>
+        get() = prefs.getString("picked_photo_uris", null)?.split(",")?.filter { it.isNotEmpty() } ?: emptyList()
+        set(value) = prefs.edit().putString("picked_photo_uris", value.take(2).joinToString(",")).apply()
 }
 

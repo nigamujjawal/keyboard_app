@@ -24,6 +24,6 @@ interface BigramDao {
      * Returns all stored bigrams for pre-warming the in-memory cache at startup.
      * Capped at 10 000 rows to stay within memory budget on low-end devices.
      */
-    @Query("SELECT * FROM bigrams ORDER BY frequency DESC LIMIT 10000")
+    @Query("SELECT * FROM bigrams ORDER BY frequency DESC LIMIT 50000")
     suspend fun getAll(): List<BigramEntity>
 }
