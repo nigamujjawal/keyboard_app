@@ -48,11 +48,11 @@ class DeshKeyboardService : InputMethodService() {
     }
     private var composeView: ComposeView? = null
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
-    
+
     // ...existing code...
     private lateinit var inputLogicHandler: InputLogicHandler
     private val currentSuggestions = mutableStateListOf<String>()
-    
+
     // Speech to Text
     private var speechToTextHandler: SpeechToTextHandler? = null
     private lateinit var voiceViewModel: VoiceViewModel
@@ -70,6 +70,7 @@ class DeshKeyboardService : InputMethodService() {
     private lateinit var clipboardHistoryViewModel: ClipboardHistoryViewModel
     private lateinit var recentEmojiViewModel: RecentEmojiViewModel
     private var isTextStickerActive by mutableStateOf(false)
+    private var currentImeAction by mutableStateOf(EditorInfo.IME_ACTION_UNSPECIFIED)
 
 
 
@@ -104,14 +105,14 @@ class DeshKeyboardService : InputMethodService() {
 
     private fun processIncomingGif(uri: Uri) {
         Log.i(TAG, "!!! PROCESSING INCOMING GIF: $uri !!!")
-        
+
         scope.launch(Dispatchers.IO) {
             try {
                 // ALWAYS copy to external cache - WhatsApp and other apps can read this reliably
                 val targetDir = File(externalCacheDir ?: cacheDir, "shared_gifs").apply { mkdirs() }
                 val fileName = "send_gif_${System.currentTimeMillis()}.gif"
                 val sharedFile = File(targetDir, fileName)
-                
+
                 // Copy from any source (file:// or content://) to external cache
                 val inputStream = when (uri.scheme) {
                     "file" -> {
@@ -121,12 +122,12 @@ class DeshKeyboardService : InputMethodService() {
                     "content" -> contentResolver.openInputStream(uri)
                     else -> null
                 }
-                
+
                 if (inputStream == null) {
                     Log.e(TAG, "Cannot open source: $uri")
                     return@launch
                 }
-                
+
                 inputStream.use { input ->
                     FileOutputStream(sharedFile).use { output ->
                         input.copyTo(output)
@@ -137,7 +138,7 @@ class DeshKeyboardService : InputMethodService() {
                     Log.e(TAG, "Failed to copy GIF to shared file")
                     return@launch
                 }
-                
+
                 Log.i(TAG, "GIF copied to: ${sharedFile.absolutePath} (${sharedFile.length()} bytes)")
 
                 // Create a FRESH FileProvider URI from external cache
@@ -155,11 +156,11 @@ class DeshKeyboardService : InputMethodService() {
                         Log.i(TAG, "InputConnection null - saving for later delivery")
                         pendingGifUri = freshUri
                         pendingGifDesc = "Captured GIF"
-                        
+
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                             requestShowSelf(0)
                         }
-                        
+
                         // Retry after keyboard appears
                         commitLocalGifWithRetry(freshUri, "Captured GIF")
                     }
@@ -224,7 +225,7 @@ class DeshKeyboardService : InputMethodService() {
 
         // Ensure SuggestionEngine is initialized (idempotent - safe to call even if App.onCreate already did it)
         SuggestionEngine.init(this)
-        
+
         // Register the receiver for captured GIFs - streamlined registration
         val gifFilter = IntentFilter("com.uj.desh.GIF_READY")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -233,7 +234,7 @@ class DeshKeyboardService : InputMethodService() {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             registerReceiver(gifResultReceiver, gifFilter)
         }
-        
+
         val locFilter = IntentFilter("com.uj.desh.LOCATION_READY")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(locationReadyReceiver, locFilter, RECEIVER_EXPORTED)
@@ -260,7 +261,7 @@ class DeshKeyboardService : InputMethodService() {
                     if (voiceViewModel.isVoiceVisible && voiceViewModel.voiceState != STTState.IDLE) {
                         scope.launch {
                             // Fast restart to keep it seamless
-                            delay(200) 
+                            delay(200)
                             if (voiceViewModel.isVoiceVisible && voiceViewModel.voiceState != STTState.IDLE) {
                                 speechToTextHandler?.startListening(getSpeechLanguageCode())
                             }
@@ -272,7 +273,7 @@ class DeshKeyboardService : InputMethodService() {
 
                 override fun onSpeechError(error: String) {
                     // Automatically restart for common temporary timeout or match errors in continuous mode
-                    val isRecoverable = error.contains("timeout", ignoreCase = true) || 
+                    val isRecoverable = error.contains("timeout", ignoreCase = true) ||
                                        error.contains("No match", ignoreCase = true) ||
                                        error.contains("Network", ignoreCase = true)
 
@@ -314,7 +315,7 @@ class DeshKeyboardService : InputMethodService() {
                         inputLogicHandler.setPartialText(partial)
                     }
                 }
-                
+
                 override fun onRmsChanged(rmsdB: Float) {
                     if (voiceViewModel.voiceState != STTState.IDLE) {
                         voiceViewModel.updateVolume(rmsdB)
@@ -341,12 +342,12 @@ class DeshKeyboardService : InputMethodService() {
         clipboardManager.addPrimaryClipChangedListener {
             val clip = clipboardManager.primaryClip
             if (clip != null && clip.itemCount > 0) {
-                clip.getItemAt(0).text?.toString()?.let { 
+                clip.getItemAt(0).text?.toString()?.let {
                     clipboardHistoryViewModel.addClip(it)
                 }
             }
         }
-        
+
         Log.i(TAG, "!!! Clipboard history tracking enabled !!!")
     }
 
@@ -402,7 +403,13 @@ class DeshKeyboardService : InputMethodService() {
                     jokesViewModel = jokesViewModel,
                     clipboardHistoryViewModel = clipboardHistoryViewModel,
                     recentEmojiViewModel = recentEmojiViewModel,
-                    onPhoneticModeChange = { isPhonetic -> inputLogicHandler.isPhoneticMode = isPhonetic }
+                    onPhoneticModeChange = { isPhonetic -> inputLogicHandler.isPhoneticMode = isPhonetic },
+                    onCut = { inputLogicHandler.performCut() },
+                    onCopy = { inputLogicHandler.performCopy() },
+                    onPaste = { inputLogicHandler.performPaste() },
+                    onSelectAll = { inputLogicHandler.performSelectAll() },
+                    onClearSelection = { inputLogicHandler.clearSelection() },
+                    imeAction = currentImeAction
                 )
             }
         }
@@ -441,7 +448,7 @@ class DeshKeyboardService : InputMethodService() {
                     "webp" -> "image/webp"
                     else -> "image/gif"
                 }
-                
+
                 val outDir = File(externalCacheDir, "shared_media").apply { mkdirs() }
                 val handoverFile = File(outDir, "sticker_${System.currentTimeMillis()}.$ext")
 
@@ -487,20 +494,20 @@ class DeshKeyboardService : InputMethodService() {
             }
         }
     }
-    
+
     private fun checkAndCommitPendingMedia() {
         val prefs = getSharedPreferences("media_prefs", MODE_PRIVATE)
         val hasNewMedia = prefs.getBoolean("has_new_media", false)
         val uriStr = prefs.getString("latest_media_uri", null)
         val pendingUri = if (uriStr != null) Uri.parse(uriStr) else pendingGifUri
-        
+
         if (hasNewMedia && pendingUri != null) {
             Log.i(TAG, "!!! 🚀 SUPER-PRIORITY: Delivering pending media !!!")
-            
+
             // Clear flags immediately to prevent loops
             prefs.edit().putBoolean("has_new_media", false).apply()
             pendingGifUri = null
-            
+
             // Route through processIncomingGif to ensure proper external cache copy
             processIncomingGif(pendingUri)
         }
@@ -511,7 +518,12 @@ class DeshKeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         lifecycleOwner?.javaClass?.getMethod("onResume")?.invoke(lifecycleOwner)
         inputLogicHandler.setInputConnection(currentInputConnection, info)
+        currentImeAction = (info?.imeOptions ?: EditorInfo.IME_ACTION_UNSPECIFIED) and EditorInfo.IME_MASK_ACTION
         promotedViewModel.currentPackageName = info?.packageName ?: ""
+
+        // Reset keyboard UI to main typing screen when reopened/shown
+        SharedState.onResetKeyboard?.invoke()
+        SharedState.onSelectionChanged?.invoke(false)
 
         // Check for media immediately on view start
         checkAndCommitPendingMedia()
@@ -519,6 +531,9 @@ class DeshKeyboardService : InputMethodService() {
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        inputLogicHandler.setInputConnection(currentInputConnection, attribute)
+        currentImeAction = (attribute?.imeOptions ?: EditorInfo.IME_ACTION_UNSPECIFIED) and EditorInfo.IME_MASK_ACTION
+        promotedViewModel.currentPackageName = attribute?.packageName ?: ""
         // Also check on basic input start
         checkAndCommitPendingMedia()
     }
@@ -530,11 +545,14 @@ class DeshKeyboardService : InputMethodService() {
         candidatesStart: Int, candidatesEnd: Int
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        
+
         // Delegate cursor tracking to InputLogicHandler — it detects when user
         // taps in the middle of text and properly finishes composing to prevent
         // existing text from disappearing when typing resumes.
         inputLogicHandler.onCursorMoved(newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+
+        // Track and notify Compose UI about selection state changes
+        SharedState.onSelectionChanged?.invoke(newSelStart != newSelEnd)
 
         window.window?.decorView?.let { decorView ->
             if (lifecycleOwner != null) {
@@ -633,7 +651,7 @@ class DeshKeyboardService : InputMethodService() {
                     delay(300 + (attempts * 200L).coerceAtMost(1500L))
                 }
             }
-            
+
             if (!success) {
                 withContext(Dispatchers.Main) {
                     Toast.makeText(this@DeshKeyboardService, "This app doesn't support inline GIFs", Toast.LENGTH_SHORT).show()
@@ -656,7 +674,7 @@ class DeshKeyboardService : InputMethodService() {
         // Log supported types for debugging but DON'T block the attempt
         val mimeTypes = EditorInfoCompat.getContentMimeTypes(editorInfo)
         Log.d(TAG, "Editor supports: ${mimeTypes.joinToString()}, sending: $mimeType")
-        
+
         // ✅ For WebP stickers from our app, send directly without copying
         if (mimeType == "image/webp" && remoteUri.authority == "com.uj.desh.fileprovider") {
             Log.d(TAG, "✅ INSTANT STICKER SEND: $mimeType - Skipping file copy for instant delivery")
@@ -713,7 +731,7 @@ class DeshKeyboardService : InputMethodService() {
                         .putString("latest_media_mime", mimeType)
                         .putBoolean("has_new_media", true)
                         .apply()
-                        
+
                     commitLocalGifWithRetry(finalUri, description, mimeType)
                 }
             } catch (e: Exception) {
@@ -763,9 +781,9 @@ class DeshKeyboardService : InputMethodService() {
 
     private fun getSpeechLanguageCode(): String {
         val layout = KeyboardSettings(this).selectedLayout.lowercase()
-        val isHindi = inputLogicHandler.isPhoneticMode || 
-                      layout.contains("hindi") || 
-                      layout.contains("हिंदी") || 
+        val isHindi = inputLogicHandler.isPhoneticMode ||
+                      layout.contains("hindi") ||
+                      layout.contains("हिंदी") ||
                       layout.contains("अक्षर")
         return if (isHindi) "hi-IN" else "en-US"
     }

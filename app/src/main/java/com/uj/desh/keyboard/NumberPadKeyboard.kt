@@ -1,5 +1,7 @@
 package com.uj.desh.keyboard
 
+import androidx.compose.runtime.remember
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -25,7 +27,8 @@ fun NumberPadKeyboard(
     onFeedback: () -> Unit,
     showBorders: Boolean = true,
     heightScale: Float = 1.0f
-) {
+,
+    imeAction: Int = android.view.inputmethod.EditorInfo.IME_ACTION_UNSPECIFIED) {
     Column(
         modifier = Modifier.padding(4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -75,8 +78,9 @@ fun NumberPadKeyboard(
                 GboardFuncKey(Modifier.fillMaxWidth().height((44 * heightScale).dp), onDelete, funcKeyColor, true, showBorders = showBorders, onFeedback = onFeedback) {
                     Icon(Icons.AutoMirrored.Filled.Backspace, null, tint = textColor)
                 }
+                val enterIcon  = remember(imeAction) { imeActionIcon(imeAction) }
                 GboardFuncKey(Modifier.fillMaxWidth().height((44 * heightScale).dp), onEnter, GboardTeal, showBorders = showBorders, onFeedback = onFeedback) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardReturn, null, tint = Color.White)
+                    Icon(enterIcon, null, tint = Color.White)
                 }
             }
         }

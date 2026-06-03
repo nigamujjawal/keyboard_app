@@ -1,6 +1,8 @@
 package com.uj.desh.keyboard
 
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
@@ -26,14 +28,20 @@ import kotlinx.coroutines.launch
  * 7. LRU cache keyed per-word, thread-safe with synchronized{}.
  */
 class InputLogicHandler(
-    context: Context,
+    private val context: Context,
     private val onUpdateSuggestions: (List<String>) -> Unit,
     private val onUpdateQuery: (String) -> Unit = {},
     var isPhoneticMode: Boolean = false
 ) {
     private val heliSuggest = HeliSuggest(context)
-    private var currentInputConnection: InputConnection? = null
-    private var currentEditorInfo: EditorInfo? = null
+    private var backingInputConnection: InputConnection? = null
+    private var backingEditorInfo: EditorInfo? = null
+
+    private val currentInputConnection: InputConnection?
+        get() = (context as? android.inputmethodservice.InputMethodService)?.currentInputConnection ?: backingInputConnection
+
+    private val currentEditorInfo: EditorInfo?
+        get() = (context as? android.inputmethodservice.InputMethodService)?.currentInputEditorInfo ?: backingEditorInfo
     private val mainHandler = Handler(Looper.getMainLooper())
     private val coroutineScope = CoroutineScope(Dispatchers.IO)
 
@@ -41,6 +49,9 @@ class InputLogicHandler(
     private var lastCommittedWord: String? = null
     // FIX: track second-to-last word for HeliSuggest / NgramPredictor bigram-2 APIs
     private var secondLastCommittedWord: String? = null
+
+    private var lastSelectionStart = -1
+    private var lastSelectionEnd = -1
 
     @Volatile private var isSelectingSuggestion = false
 
@@ -63,11 +74,13 @@ class InputLogicHandler(
     // ────────────────────────────────────────────────────────────────────────
 
     fun setInputConnection(ic: InputConnection?, editorInfo: EditorInfo? = null) {
-        currentInputConnection = ic
-        if (editorInfo != null) currentEditorInfo = editorInfo
+        backingInputConnection = ic
+        if (editorInfo != null) backingEditorInfo = editorInfo
         composingText.clear()
         lastCommittedWord = null
         secondLastCommittedWord = null
+        lastSelectionStart = -1
+        lastSelectionEnd = -1
         suggestionJob?.cancel()
         onUpdateSuggestions(emptySuggestionsList)
         onUpdateQuery("")
@@ -80,6 +93,8 @@ class InputLogicHandler(
     }
 
     fun onCursorMoved(newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
+        lastSelectionStart = newSelStart
+        lastSelectionEnd = newSelEnd
         if (isSelectingSuggestion) return
         if (composingText.isEmpty()) return
         if (candidatesStart == -1 && candidatesEnd == -1) { resetComposingState(); return }
@@ -201,6 +216,16 @@ class InputLogicHandler(
     fun handleDelete() {
         val ic = currentInputConnection ?: return
 
+        // If there's active selection, delete the entire selection
+        val hasSelection = (lastSelectionStart != -1 && lastSelectionEnd != -1 && lastSelectionStart != lastSelectionEnd) ||
+                !ic.getSelectedText(0).isNullOrEmpty()
+        if (hasSelection) {
+            ic.commitText("", 1)
+            lastSelectionStart = -1
+            lastSelectionEnd = -1
+            return
+        }
+
         if (composingText.isNotEmpty()) {
             val before = ic.getTextBeforeCursor(composingText.length, 0)
             if (before == null || before.toString() != composingText.toString()) {
@@ -259,15 +284,28 @@ class InputLogicHandler(
             commitWord(committedWord)
             composingText.clear()
         }
+        ic.endBatchEdit()
 
         val info = currentEditorInfo
         if (info != null) {
             val imeAction = info.imeOptions and EditorInfo.IME_MASK_ACTION
             val isMultiLine = (info.inputType and EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE) != 0
             if (isMultiLine) {
-                ic.commitText("\n", 1)
-                ic.endBatchEdit()
-                return
+                if (imeAction == EditorInfo.IME_ACTION_SEARCH ||
+                    imeAction == EditorInfo.IME_ACTION_SEND ||
+                    imeAction == EditorInfo.IME_ACTION_GO) {
+                    val handled = ic.performEditorAction(imeAction)
+                    if (!handled) {
+                        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+                    }
+                    return
+                } else {
+                    ic.beginBatchEdit()
+                    ic.commitText("\n", 1)
+                    ic.endBatchEdit()
+                    return
+                }
             }
             when (imeAction) {
                 EditorInfo.IME_ACTION_SEND,
@@ -275,14 +313,28 @@ class InputLogicHandler(
                 EditorInfo.IME_ACTION_SEARCH,
                 EditorInfo.IME_ACTION_DONE,
                 EditorInfo.IME_ACTION_NEXT -> {
-                    ic.performEditorAction(imeAction)
-                    ic.endBatchEdit()
+                    val handled = ic.performEditorAction(imeAction)
+                    if (!handled) {
+                        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+                    }
                     return
                 }
             }
         }
-        ic.commitText("\n", 1)
-        ic.endBatchEdit()
+        
+        val isMultiLineFallback = info?.let {
+            (it.inputType and EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        } ?: false
+
+        if (isMultiLineFallback) {
+            ic.beginBatchEdit()
+            ic.commitText("\n", 1)
+            ic.endBatchEdit()
+        } else {
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+        }
 
         onUpdateSuggestions(emptySuggestionsList)
         onUpdateQuery("")
@@ -312,6 +364,36 @@ class InputLogicHandler(
 
         updateSuggestionsDebounced(forceUpdate = true)
         onUpdateQuery("")
+    }
+
+    fun performCut() {
+        val ic = currentInputConnection ?: return
+        ic.performContextMenuAction(android.R.id.cut)
+    }
+
+    fun performCopy() {
+        val ic = currentInputConnection ?: return
+        ic.performContextMenuAction(android.R.id.copy)
+    }
+
+    fun performPaste() {
+        val ic = currentInputConnection ?: return
+        ic.performContextMenuAction(android.R.id.paste)
+    }
+
+    fun performSelectAll() {
+        val ic = currentInputConnection ?: return
+        ic.performContextMenuAction(android.R.id.selectAll)
+    }
+
+    fun clearSelection() {
+        val ic = currentInputConnection ?: return
+        if (lastSelectionEnd != -1) {
+            ic.setSelection(lastSelectionEnd, lastSelectionEnd)
+        } else {
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_RIGHT))
+        }
     }
 
     fun destroy() {

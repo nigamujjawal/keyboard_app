@@ -58,6 +58,11 @@ fun ThemePickerKeyboard(
         }
 
         // Theme Grid
+        val displayLimit = 8
+        val displayThemesCount = themeManager.availableThemes.size.coerceAtMost(displayLimit)
+        val showMoreNeeded = themeManager.availableThemes.size > displayLimit
+        val totalItems = displayThemesCount + (if (showMoreNeeded) 1 else 0)
+
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             modifier = Modifier.weight(1f).padding(8.dp),
@@ -65,74 +70,105 @@ fun ThemePickerKeyboard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(themeManager.availableThemes.size) { index ->
-                val theme = themeManager.availableThemes[index]
-                val isSelected = theme.id == currentThemeId
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.clickable { themeManager.selectTheme(theme.id) }
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(55.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(theme.colors.mainBg.toComposeColor())
-                            .border(2.dp, if (isSelected) accentColor else Color.Transparent, RoundedCornerShape(8.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        // Background preview
-                        if (theme.background?.isGradient == true) {
-                            val colors = theme.background.gradientColors?.map { it.toComposeColor() } ?: listOf(Color.Gray)
-                            val infiniteTransition = rememberInfiniteTransition(label = "preview_bg_gradient")
-                            val offset by infiniteTransition.animateFloat(
-                                initialValue = 0f,
-                                targetValue = 500f,
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(4000, easing = LinearEasing),
-                                    repeatMode = RepeatMode.Reverse
-                                ),
-                                label = "preview_bg_offset"
-                            )
-                            Box(
-                                modifier = Modifier.fillMaxSize().background(
-                                    Brush.linearGradient(
-                                        colors = colors,
-                                        start = Offset(0f, offset),
-                                        end = Offset(500f, 500f - offset)
-                                    )
-                                )
-                            )
+            items(totalItems) { index ->
+                if (index == displayThemesCount && showMoreNeeded) {
+                    val context = LocalContext.current
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable {
+                            val intent = android.content.Intent(context, com.uj.desh.ui.activities.ThemeActivity::class.java).apply {
+                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
                         }
-
-                        // Key preview
+                    ) {
                         Box(
                             modifier = Modifier
-                                .size(30.dp, 20.dp)
-                               .background(theme.colors.keyBg.toComposeColor(), RoundedCornerShape(2.dp))
-                                .border(0.5.dp, textColor.copy(0.1f), RoundedCornerShape(2.dp)),
+                                .fillMaxWidth()
+                                .height(55.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(themeManager.currentTheme.colors.funcKeyBg.toComposeColor().copy(alpha = 0.5f))
+                                .border(1.dp, textColor.copy(0.15f), RoundedCornerShape(8.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("A", color = theme.colors.keyText.toComposeColor(), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Icon(
+                                imageVector = Icons.Default.Palette,
+                                contentDescription = "Show More Themes",
+                                tint = textColor.copy(0.7f),
+                                modifier = Modifier.size(24.dp)
+                            )
                         }
+                        Text("Show More", fontSize = 10.sp, color = textColor.copy(0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                    }
+                } else {
+                    val theme = themeManager.availableThemes[index]
+                    val isSelected = theme.id == currentThemeId
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable { themeManager.selectTheme(theme.id) }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(55.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(theme.colors.mainBg.toComposeColor())
+                                .border(2.dp, if (isSelected) accentColor else Color.Transparent, RoundedCornerShape(8.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            // Background preview
+                            if (theme.background?.isGradient == true) {
+                                val colors = theme.background.gradientColors?.map { it.toComposeColor() } ?: listOf(Color.Gray)
+                                val infiniteTransition = rememberInfiniteTransition(label = "preview_bg_gradient")
+                                val offset by infiniteTransition.animateFloat(
+                                    initialValue = 0f,
+                                    targetValue = 500f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(4000, easing = LinearEasing),
+                                        repeatMode = RepeatMode.Reverse
+                                    ),
+                                    label = "preview_bg_offset"
+                                )
+                                Box(
+                                    modifier = Modifier.fillMaxSize().background(
+                                        Brush.linearGradient(
+                                            colors = colors,
+                                            start = Offset(0f, offset),
+                                            end = Offset(500f, 500f - offset)
+                                        )
+                                    )
+                                )
+                            }
 
-                        if (theme.isPremium) {
+                            // Key preview
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(4.dp)
-                                    .background(Color(0xFFFFD700), CircleShape)
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    .size(30.dp, 20.dp)
+                                    .background(theme.colors.keyBg.toComposeColor(), RoundedCornerShape(2.dp))
+                                    .border(0.5.dp, textColor.copy(0.1f), RoundedCornerShape(2.dp)),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Default.Star, null, tint = Color.Black, modifier = Modifier.size(8.dp))
+                                Text("A", color = theme.colors.keyText.toComposeColor(), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+
+                            if (theme.isPremium) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(4.dp)
+                                        .background(Color(0xFFFFD700), CircleShape)
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(Icons.Default.Star, null, tint = Color.Black, modifier = Modifier.size(8.dp))
+                                }
+                            }
+
+                            if (isSelected) {
+                                Icon(Icons.Default.CheckCircle, null, tint = accentColor, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(14.dp))
                             }
                         }
-
-                        if (isSelected) {
-                            Icon(Icons.Default.CheckCircle, null, tint = accentColor, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(14.dp))
-                        }
+                        Text(theme.name, fontSize = 10.sp, color = textColor.copy(0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(theme.name, fontSize = 10.sp, color = textColor.copy(0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

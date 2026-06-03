@@ -1,7 +1,7 @@
 package com.uj.desh.keyboard
 
 import android.content.Context
-import android.content. SharedPreferences
+import android.content.SharedPreferences
 
 class KeyboardSettings(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("keyboard_settings", Context.MODE_PRIVATE)
@@ -17,11 +17,11 @@ class KeyboardSettings(context: Context) {
     var showKeyBorders: Boolean
         get() = prefs.getBoolean("show_key_borders", true)
         set(value) = prefs.edit().putBoolean("show_key_borders", value).apply()
-        
+
     var soundOnKey: Boolean
         get() = prefs.getBoolean("sound_on_key", false)
         set(value) = prefs.edit().putBoolean("sound_on_key", value).apply()
-        
+
     var vibrateOnKey: Boolean
         get() = prefs.getBoolean("vibrate_on_key", false)
         set(value) = prefs.edit().putBoolean("vibrate_on_key", value).apply()
@@ -85,5 +85,9 @@ class KeyboardSettings(context: Context) {
     var pickedPhotoUris: List<String>
         get() = prefs.getString("picked_photo_uris", null)?.split(",")?.filter { it.isNotEmpty() } ?: emptyList()
         set(value) = prefs.edit().putString("picked_photo_uris", value.take(2).joinToString(",")).apply()
-}
 
+    // ── Glide Typing ──────────────────────────────────────────────────────────
+    var isGlideTypingEnabled: Boolean
+        get() = prefs.getBoolean("glide_typing_enabled", false)
+        set(value) = prefs.edit().putBoolean("glide_typing_enabled", value).apply()
+}

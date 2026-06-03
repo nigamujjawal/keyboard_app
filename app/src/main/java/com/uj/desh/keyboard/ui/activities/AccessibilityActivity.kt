@@ -57,6 +57,10 @@ fun AccessibilityScreen(
     var selectedThemeOption by remember {
         mutableIntStateOf(settings.highContrastThemeOption)
     }
+    
+    var isGlideEnabled by remember {
+        mutableStateOf(settings.isGlideTypingEnabled)
+    }
 
     val green = Color(0xFF2D7A5E)
 
@@ -168,6 +172,53 @@ fun AccessibilityScreen(
                             }
                         )
                     }
+                }
+            }
+
+            // Glide typing control card
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Glide typing",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Black
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Input words by sliding your finger across the letters",
+                            fontSize = 13.sp,
+                            color = Color.Gray,
+                            lineHeight = 18.sp
+                        )
+                    }
+
+                    Switch(
+                        checked = isGlideEnabled,
+                        onCheckedChange = { isChecked ->
+                            isGlideEnabled = isChecked
+                            settings.isGlideTypingEnabled = isChecked
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = green,
+                            uncheckedThumbColor = Color.Gray,
+                            uncheckedTrackColor = Color(0xFFE0E0E0)
+                        )
+                    )
                 }
             }
 

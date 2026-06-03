@@ -58,7 +58,13 @@ fun GboardDynamicHeader(
     isTextStickerActive: Boolean = false,
     onTextStickerToggle: (Boolean) -> Unit = {},
     onMic: () -> Unit = {},
-    themeBgColor: Color = Color.Transparent
+    themeBgColor: Color = Color.Transparent,
+    hasSelection: Boolean = false,
+    onCut: () -> Unit = {},
+    onCopy: () -> Unit = {},
+    onPaste: () -> Unit = {},
+    onSelectAll: () -> Unit = {},
+    onClearSelection: () -> Unit = {}
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "mic_pulse")
     val micScale by infiniteTransition.animateFloat(
@@ -75,6 +81,7 @@ fun GboardDynamicHeader(
         val uiContext = LocalContext.current
         AnimatedContent(
             targetState = when {
+                hasSelection -> "Selection"
                 isTextStickerActive -> "Stickers"
                 isGridActive -> "Grid"
                 suggestions.isNotEmpty() -> "Suggestions"
@@ -88,6 +95,85 @@ fun GboardDynamicHeader(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 when (state) {
+                    "Selection" -> {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            // Close/Clear selection
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear Selection",
+                                tint = textColor.copy(0.6f),
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .lowLatencyClickable({ onClearSelection() })
+                            )
+
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // Select All
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(textColor.copy(alpha = 0.05f))
+                                        .clickable { onSelectAll() }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Default.SelectAll, null, tint = GboardTeal, modifier = Modifier.size(16.dp))
+                                    Text("Select All", fontSize = 11.sp, color = textColor, fontWeight = FontWeight.Bold)
+                                }
+
+                                // Cut
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(textColor.copy(alpha = 0.05f))
+                                        .clickable { onCut() }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Default.ContentCut, null, tint = GboardTeal, modifier = Modifier.size(16.dp))
+                                    Text("Cut", fontSize = 11.sp, color = textColor, fontWeight = FontWeight.Bold)
+                                }
+
+                                // Copy
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(textColor.copy(alpha = 0.05f))
+                                        .clickable { onCopy() }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Default.ContentCopy, null, tint = GboardTeal, modifier = Modifier.size(16.dp))
+                                    Text("Copy", fontSize = 11.sp, color = textColor, fontWeight = FontWeight.Bold)
+                                }
+
+                                // Paste
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(textColor.copy(alpha = 0.05f))
+                                        .clickable { onPaste() }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Default.ContentPaste, null, tint = GboardTeal, modifier = Modifier.size(16.dp))
+                                    Text("Paste", fontSize = 11.sp, color = textColor, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
                     "Stickers" -> {
                         Row(
                             modifier = Modifier.fillMaxSize(),

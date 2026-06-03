@@ -75,7 +75,13 @@ enum class GifFilter(val label: String, val previewColor: Color) {
     WARM("Warm",    Color(0xFFEF6C00)),
     COOL("Cool",    Color(0xFF0D47A1)),
     VIGNETTE("Cinema", Color(0xFF1A1A1A)),
-    NEGATIVE("Negate", Color(0xFF6A1B9A))
+    NEGATIVE("Negate", Color(0xFF6A1B9A)),
+    VINTAGE("Vintage", Color(0xFF8D6E63)),
+    PINK("Romantic", Color(0xFFF48FB1)),
+    MONO("Mono", Color(0xFF212121)),
+    PIXELATE("Retro", Color(0xFF4CAF50)),
+    GLITCH("Glitch", Color(0xFFE91E63)),
+    SKETCH("Sketch", Color(0xFF9E9E9E))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -162,6 +168,155 @@ fun applyFilterToBitmap(src: Bitmap, filter: GifFilter): Bitmap {
             ))
             paint.colorFilter = ColorMatrixColorFilter(cm)
             canvas.drawBitmap(src, 0f, 0f, paint)
+        }
+
+        GifFilter.VINTAGE -> {
+            val paint = AndroidPaint()
+            val cm = AndroidColorMatrix(floatArrayOf(
+                0.9f, 0.1f, 0.1f, 0f, 0f,
+                0.1f, 0.8f, 0.1f, 0f, 0f,
+                0.1f, 0.1f, 0.7f, 0f, 0f,
+                0f,   0f,   0f,   1f, 0f
+            ))
+            paint.colorFilter = ColorMatrixColorFilter(cm)
+            canvas.drawBitmap(src, 0f, 0f, paint)
+        }
+
+        GifFilter.PINK -> {
+            val paint = AndroidPaint()
+            val cm = AndroidColorMatrix(floatArrayOf(
+                1.2f, 0f,   0f,   0f, 30f,
+                0f,   0.8f, 0f,   0f, -10f,
+                0f,   0f,   1.1f, 0f, 20f,
+                0f,   0f,   0f,   1f, 0f
+            ))
+            paint.colorFilter = ColorMatrixColorFilter(cm)
+            canvas.drawBitmap(src, 0f, 0f, paint)
+        }
+
+        GifFilter.MONO -> {
+            val paint = AndroidPaint()
+            val cm = AndroidColorMatrix()
+            cm.setSaturation(0f)
+            val contrast = 3.5f
+            val translate = -128f * (contrast - 1f)
+            val contrastMatrix = AndroidColorMatrix(floatArrayOf(
+                contrast, 0f, 0f, 0f, translate,
+                0f, contrast, 0f, 0f, translate,
+                0f, 0f, contrast, 0f, translate,
+                0f, 0f, 0f, 1f, 0f
+            ))
+            cm.postConcat(contrastMatrix)
+            paint.colorFilter = ColorMatrixColorFilter(cm)
+            canvas.drawBitmap(src, 0f, 0f, paint)
+        }
+
+        GifFilter.PIXELATE -> {
+            val pixelSize = 8
+            val width = src.width
+            val height = src.height
+            val scaledDown = Bitmap.createScaledBitmap(src, maxOf(1, width / pixelSize), maxOf(1, height / pixelSize), false)
+            val scaledUp = Bitmap.createScaledBitmap(scaledDown, width, height, false)
+            scaledDown.recycle()
+            
+            canvas.drawBitmap(scaledUp, 0f, 0f, null)
+            scaledUp.recycle()
+
+            val gridPaint = AndroidPaint().apply {
+                color = android.graphics.Color.argb(35, 0, 0, 0)
+                strokeWidth = 1f
+            }
+            var x = 0f
+            while (x < width) {
+                canvas.drawLine(x, 0f, x, height.toFloat(), gridPaint)
+                x += pixelSize
+            }
+            var y = 0f
+            while (y < height) {
+                canvas.drawLine(0f, y, width.toFloat(), y, gridPaint)
+                y += pixelSize
+            }
+        }
+
+        GifFilter.GLITCH -> {
+            val redPaint = AndroidPaint().apply {
+                colorFilter = ColorMatrixColorFilter(floatArrayOf(
+                    1f, 0f, 0f, 0f, 0f,
+                    0f, 0f, 0f, 0f, 0f,
+                    0f, 0f, 0f, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f
+                ))
+            }
+            val greenPaint = AndroidPaint().apply {
+                colorFilter = ColorMatrixColorFilter(floatArrayOf(
+                    0f, 0f, 0f, 0f, 0f,
+                    0f, 1f, 0f, 0f, 0f,
+                    0f, 0f, 0f, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f
+                ))
+                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD)
+            }
+            val bluePaint = AndroidPaint().apply {
+                colorFilter = ColorMatrixColorFilter(floatArrayOf(
+                    0f, 0f, 0f, 0f, 0f,
+                    0f, 0f, 0f, 0f, 0f,
+                    0f, 0f, 1f, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f
+                ))
+                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD)
+            }
+            canvas.drawBitmap(src, -3f, 0f, redPaint)
+            canvas.drawBitmap(src, 1f, 1f, greenPaint)
+            canvas.drawBitmap(src, 2f, -1f, bluePaint)
+
+            val linePaint = AndroidPaint().apply {
+                color = android.graphics.Color.argb(35, 0, 0, 0)
+                strokeWidth = 1f
+            }
+            var y = 0f
+            while (y < src.height) {
+                canvas.drawLine(0f, y, src.width.toFloat(), y, linePaint)
+                y += 6f
+            }
+
+            val glitchPaint = AndroidPaint().apply {
+                color = android.graphics.Color.argb(60, 255, 255, 255)
+            }
+            canvas.drawRect(0f, src.height * 0.25f, src.width.toFloat(), src.height * 0.28f, glitchPaint)
+            canvas.drawRect(0f, src.height * 0.70f, src.width.toFloat(), src.height * 0.74f, glitchPaint)
+        }
+
+        GifFilter.SKETCH -> {
+            val grayPaint = AndroidPaint()
+            val grayCm = AndroidColorMatrix()
+            grayCm.setSaturation(0f)
+            grayPaint.colorFilter = ColorMatrixColorFilter(grayCm)
+            canvas.drawBitmap(src, 0f, 0f, grayPaint)
+
+            val temp = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+            val tempCanvas = AndroidCanvas(temp)
+            tempCanvas.drawBitmap(src, 0f, 0f, grayPaint)
+
+            val diffPaint = AndroidPaint()
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                diffPaint.blendMode = android.graphics.BlendMode.DIFFERENCE
+            } else {
+                diffPaint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.XOR)
+            }
+            canvas.drawBitmap(temp, 1.5f, 1.5f, diffPaint)
+            temp.recycle()
+
+            val finalTemp = Bitmap.createBitmap(result)
+            val finalPaint = AndroidPaint().apply {
+                colorFilter = ColorMatrixColorFilter(floatArrayOf(
+                    -6f, 0f, 0f, 0f, 255f,
+                    0f, -6f, 0f, 0f, 255f,
+                    0f, 0f, -6f, 0f, 255f,
+                    0f,  0f,  0f,  1f, 0f
+                ))
+            }
+            canvas.drawBitmap(finalTemp, 0f, 0f, finalPaint)
+            finalTemp.recycle()
         }
 
         GifFilter.NONE -> canvas.drawBitmap(src, 0f, 0f, null)
@@ -375,6 +530,66 @@ fun CameraContent(
                 0f,  0f,  0f,  1f, 0f
             ))
         )
+        GifFilter.VINTAGE -> ColorFilter.colorMatrix(
+            ColorMatrix(floatArrayOf(
+                0.9f, 0.1f, 0.1f, 0f, 0f,
+                0.1f, 0.8f, 0.1f, 0f, 0f,
+                0.1f, 0.1f, 0.7f, 0f, 0f,
+                0f,   0f,   0f,   1f, 0f
+            ))
+        )
+        GifFilter.PINK -> ColorFilter.colorMatrix(
+            ColorMatrix(floatArrayOf(
+                1.2f, 0f,    0f,    0f, 0.12f,
+                0f,    0.8f,  0f,    0f, -0.04f,
+                0f,    0f,    1.1f,  0f, 0.08f,
+                0f,    0f,    0f,    1f, 0f
+            ))
+        )
+        GifFilter.MONO -> ColorFilter.colorMatrix(
+            ColorMatrix().apply {
+                setToSaturation(0f)
+                val contrast = 3.5f
+                val translate = -0.5f * (contrast - 1f)
+                val contrastMatrix = ColorMatrix(floatArrayOf(
+                    contrast, 0f, 0f, 0f, translate,
+                    0f, contrast, 0f, 0f, translate,
+                    0f, 0f, contrast, 0f, translate,
+                    0f, 0f, 0f, 1f, 0f
+                ))
+                timesAssign(contrastMatrix)
+            }
+        )
+        GifFilter.PIXELATE -> ColorFilter.colorMatrix(
+            ColorMatrix(floatArrayOf(
+                1.0f, 0f,   0f,   0f, 0f,
+                0f,   1.0f, 0f,   0f, 0f,
+                0f,   0f,   1.0f, 0f, 0f,
+                0f,   0f,   0f,   1f, 0f
+            ))
+        )
+        GifFilter.GLITCH -> ColorFilter.colorMatrix(
+            ColorMatrix(floatArrayOf(
+                1.1f, 0f,   0f,   0f, 0.05f,
+                0f,   0.9f, 0f,   0f, -0.05f,
+                0f,   0f,   1.2f, 0f, 0.05f,
+                0f,   0f,   0f,   1f, 0f
+            ))
+        )
+        GifFilter.SKETCH -> ColorFilter.colorMatrix(
+            ColorMatrix().apply {
+                setToSaturation(0f)
+                val contrast = 4f
+                val translate = -0.5f * (contrast - 1f)
+                val sketchMatrix = ColorMatrix(floatArrayOf(
+                    contrast, 0f, 0f, 0f, translate,
+                    0f, contrast, 0f, 0f, translate,
+                    0f, 0f, contrast, 0f, translate,
+                    0f, 0f, 0f, 1f, 0f
+                ))
+                timesAssign(sketchMatrix)
+            }
+        )
         else -> null
     }
 
@@ -405,6 +620,70 @@ fun CameraContent(
                                 radius = 600f
                             )
                         )
+                )
+            }
+
+            // Glitch live overlay
+            if (selectedFilter == GifFilter.GLITCH) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            drawContent()
+                            val lineSpacing = 6.dp.toPx()
+                            var y = 0f
+                            while (y < size.height) {
+                                drawLine(
+                                    color = Color.Black.copy(alpha = 0.15f),
+                                    start = androidx.compose.ui.geometry.Offset(0f, y),
+                                    end = androidx.compose.ui.geometry.Offset(size.width, y),
+                                    strokeWidth = 1.dp.toPx()
+                                )
+                                y += lineSpacing
+                            }
+                            drawRect(
+                                color = Color.White.copy(alpha = 0.12f),
+                                topLeft = androidx.compose.ui.geometry.Offset(0f, size.height * 0.25f),
+                                size = androidx.compose.ui.geometry.Size(size.width, 15.dp.toPx())
+                            )
+                            drawRect(
+                                color = Color.White.copy(alpha = 0.12f),
+                                topLeft = androidx.compose.ui.geometry.Offset(0f, size.height * 0.7f),
+                                size = androidx.compose.ui.geometry.Size(size.width, 25.dp.toPx())
+                            )
+                        }
+                )
+            }
+
+            // Pixelate live overlay
+            if (selectedFilter == GifFilter.PIXELATE) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            drawContent()
+                            val pixelSize = 6.dp.toPx()
+                            var x = 0f
+                            while (x < size.width) {
+                                drawLine(
+                                    color = Color.Black.copy(alpha = 0.2f),
+                                    start = androidx.compose.ui.geometry.Offset(x, 0f),
+                                    end = androidx.compose.ui.geometry.Offset(x, size.height),
+                                    strokeWidth = 1.dp.toPx()
+                                )
+                                x += pixelSize
+                            }
+                            var y = 0f
+                            while (y < size.height) {
+                                drawLine(
+                                    color = Color.Black.copy(alpha = 0.2f),
+                                    start = androidx.compose.ui.geometry.Offset(0f, y),
+                                    end = androidx.compose.ui.geometry.Offset(size.width, y),
+                                    strokeWidth = 1.dp.toPx()
+                                )
+                                y += pixelSize
+                            }
+                        }
                 )
             }
 
@@ -537,6 +816,12 @@ fun CameraContent(
                                         GifFilter.COOL      -> Icon(Icons.Default.AcUnit, null, tint = Color.White, modifier = Modifier.size(20.dp))
                                         GifFilter.VIGNETTE  -> Icon(Icons.Default.Movie, null, tint = Color.White, modifier = Modifier.size(20.dp))
                                         GifFilter.NEGATIVE  -> Text("NEG", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        GifFilter.VINTAGE   -> Icon(Icons.Default.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                        GifFilter.PINK      -> Icon(Icons.Default.Favorite, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                        GifFilter.MONO      -> Text("MONO", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        GifFilter.PIXELATE  -> Icon(Icons.Default.GridOn, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                        GifFilter.GLITCH    -> Icon(Icons.Default.Tv, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                        GifFilter.SKETCH    -> Icon(Icons.Default.Brush, null, tint = Color.White, modifier = Modifier.size(20.dp))
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))

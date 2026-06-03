@@ -1,5 +1,7 @@
 package com.uj.desh.keyboard
 
+import android.view.inputmethod.EditorInfo
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -30,7 +32,8 @@ fun AksharKeyboard(
     showBorders: Boolean = true,
     fontViewModel: FontViewModel = remember { FontViewModel() },
     funcKeyTextColor: Color = textColor
-) {
+,
+    imeAction: Int = EditorInfo.IME_ACTION_UNSPECIFIED) {
     val vowelToMatraMap = remember {
         mapOf(
             "अ" to "",
@@ -265,20 +268,23 @@ fun AksharKeyboard(
             )
 
             // Key 6: Enter
+            val enterIcon  = remember(imeAction) { imeActionIcon(imeAction) }
+            val enterLabel = remember(imeAction) { imeActionLabel(imeAction) }
+
             GboardFuncKey(
                 modifier = Modifier.weight(1.8f),
                 onClick = {
-                    onFeedback("ENTER")
+                    onFeedback(enterLabel)
                     onEnter()
                     activeConsonant = null
                 },
                 bgColor = GboardTeal,
                 showBorders = showBorders,
-                onFeedback = { onFeedback("ENTER") }
+                onFeedback = { onFeedback(enterLabel) }
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardReturn,
-                    contentDescription = null,
+                    imageVector = enterIcon,
+                    contentDescription = enterLabel,
                     tint = Color.White,
                     modifier = Modifier.size(20.dp)
                 )

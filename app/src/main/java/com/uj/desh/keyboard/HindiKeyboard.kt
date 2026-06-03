@@ -1,5 +1,6 @@
 package com.uj.desh.keyboard
 
+import android.view.inputmethod.EditorInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
@@ -28,7 +29,8 @@ fun HindiKeyboard(
     glowColor: Color? = null,
     lottieAsset: String? = null,
     funcKeyTextColor: Color = textColor,
-    currentLayout: String = "abc \u2192 \u0939\u093F\u0902\u0926\u0940"
+    currentLayout: String = "abc \u2192 \u0939\u093F\u0902\u0926\u0940",
+    imeAction: Int = EditorInfo.IME_ACTION_UNSPECIFIED   // ← NEW: thread through to EnglishKeyboard
 ) {
     EnglishKeyboard(
         onKeyPress = onKeyPress,
@@ -52,6 +54,7 @@ fun HindiKeyboard(
         glowColor = glowColor,
         lottieAsset = lottieAsset,
         funcKeyTextColor = funcKeyTextColor,
-        currentLayout = currentLayout
+        currentLayout = currentLayout,
+        imeAction = imeAction   // ← NEW
     )
 }

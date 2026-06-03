@@ -1,11 +1,14 @@
 package com.uj.desh.keyboard
+
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.media.AudioManager
 import android.net.Uri
 import android.util.Log
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.*
+import android.view.inputmethod.EditorInfo
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -31,14 +34,13 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Size
-
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Shadow
@@ -51,7 +53,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import coil.compose.AsyncImage
 import android.os.Build
-import android.content.SharedPreferences
 import androidx.core.net.toUri
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.unit.dp
@@ -62,9 +63,9 @@ import coil.ImageLoader
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
+import androidx.compose.ui.text.font.FontWeight as ComposeFontWeight
 
 @OptIn(ExperimentalAnimationApi::class)
-
 @Composable
 fun DeshKeyboardUIScreen(
     onKeyPress: (String) -> Unit,
@@ -75,7 +76,6 @@ fun DeshKeyboardUIScreen(
     onSuggestionClick: (String) -> Unit = {},
     onCommitContent: (Uri, String, String) -> Unit = { _, _, _ -> },
     onMicClick: () -> Unit = {},
-
     onCreateGifClick: () -> Unit = {},
     onShareLocationClick: () -> Unit = {},
     promotedViewModel: PromotedSuggestionViewModel = remember { PromotedSuggestionViewModel() },
@@ -87,17 +87,25 @@ fun DeshKeyboardUIScreen(
     clipboardHistoryViewModel: ClipboardHistoryViewModel? = null,
     recentEmojiViewModel: RecentEmojiViewModel? = null,
     onPhoneticModeChange: (Boolean) -> Unit = {},
+    onCut: () -> Unit = {},
+    onCopy: () -> Unit = {},
+    onPaste: () -> Unit = {},
+    onSelectAll: () -> Unit = {},
+    onClearSelection: () -> Unit = {},
     previewThemeId: String? = null,
     previewThemeUri: String? = null,
     previewShowBorders: Boolean? = null,
-    previewEnableRgbWave: Boolean? = null
+    previewEnableRgbWave: Boolean? = null,
+    imeAction: Int = EditorInfo.IME_ACTION_UNSPECIFIED
 ) {
-
-
     val context = LocalContext.current
     val view = LocalView.current
     val settings = remember { KeyboardSettings(context) }
     val themeManager = remember { ThemeManager(context) }
+
+    // true when this composable is running inside ThemeActivity/settings preview,
+    // not as a real IME. Used to suppress reset callbacks that don't apply there.
+    val isPreviewMode = previewThemeId != null
 
     val currentTheme = remember(themeManager.currentTheme, previewThemeId, previewThemeUri) {
         if (previewThemeId != null) {
@@ -109,11 +117,9 @@ fun DeshKeyboardUIScreen(
 
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val handwritingManager = remember { HandwritingManager().apply { initialize() } }
-
     val translationManager = remember { TranslationManager() }
     val voiceViewModel: VoiceViewModel = remember { VoiceViewModel() }
     val fontViewModel: FontViewModel = remember { FontViewModel() }
-
 
     var currentLayout by remember { mutableStateOf(settings.selectedLayout) }
     var selectedTheme by remember { mutableStateOf(settings.selectedTheme) }
@@ -122,12 +128,12 @@ fun DeshKeyboardUIScreen(
     }
     var isShiftActive by remember { mutableStateOf(false) }
     var lastTypedKey by remember { mutableStateOf("") }
-    var isCapsLock    by remember { mutableStateOf(false) }
+    var isCapsLock by remember { mutableStateOf(false) }
     var lastShiftClickTime by remember { mutableLongStateOf(0L) }
-    var isSymbols     by remember { mutableStateOf(false) }
-    var isEmoji       by remember { mutableStateOf(false) }
-    var isGridMenu    by remember { mutableStateOf(false) }
-    var isNumberPad   by remember { mutableStateOf(false) }
+    var isSymbols by remember { mutableStateOf(false) }
+    var isEmoji by remember { mutableStateOf(false) }
+    var isGridMenu by remember { mutableStateOf(false) }
+    var isNumberPad by remember { mutableStateOf(false) }
     var showKeyBorders by remember(settings.showKeyBorders, previewThemeId, previewShowBorders) {
         mutableStateOf(if (previewThemeId != null) (previewShowBorders ?: settings.showKeyBorders) else settings.showKeyBorders)
     }
@@ -142,7 +148,8 @@ fun DeshKeyboardUIScreen(
     var emojiSuggestionsEnabled by remember { mutableStateOf(settings.emojiSuggestionsEnabled) }
     var isHighContrastEnabled by remember { mutableStateOf(settings.isHighContrastModeEnabled) }
     var highContrastThemeOption by remember { mutableIntStateOf(settings.highContrastThemeOption) }
-    var activeFeature by remember { mutableStateOf("Main") } // For Stickers, GIF, etc.
+    var activeFeature by remember { mutableStateOf("Main") }
+    var hasSelection by remember { mutableStateOf(false) }
     var sourceLang by remember { mutableStateOf(TranslateLanguage.ENGLISH) }
     var targetLang by remember { mutableStateOf(TranslateLanguage.HINDI) }
     var translationInput by remember { mutableStateOf("") }
@@ -150,7 +157,22 @@ fun DeshKeyboardUIScreen(
 
     val stickerViewModel: StickerViewModel = remember { StickerViewModel() }
 
-    // Auto-trigger Voice Typing if selected as primary layout from Home
+    // ── Glide Typing State ────────────────────────────────────────────────────
+    val glideManager = remember { GlideTypingManager(context) }
+    var isGliding by remember { mutableStateOf(false) }
+    val glidePoints = remember { mutableStateListOf<Offset>() }
+    var isGlideEnabled by remember { mutableStateOf(settings.isGlideTypingEnabled) }
+
+    DisposableEffect(Unit) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == "glide_typing_enabled")
+                isGlideEnabled = prefs.getBoolean(key, false)
+        }
+        val prefs = context.getSharedPreferences("keyboard_settings", Context.MODE_PRIVATE)
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     LaunchedEffect(Unit) {
         if (currentLayout.contains("Voice", true)) {
             activeFeature = "Voice"
@@ -158,6 +180,7 @@ fun DeshKeyboardUIScreen(
             onMicClick()
         }
     }
+
     val gifImageLoader = remember {
         ImageLoader.Builder(context)
             .components {
@@ -166,31 +189,31 @@ fun DeshKeyboardUIScreen(
             .build()
     }
 
-    // Enhanced Phonetic Mode Detection
-    val isPhoneticMode = currentLayout.contains("abc", true) || (currentLayout.contains("Ã¢â€ â€™") && currentLayout.contains("\u0939"))
-    LaunchedEffect(isPhoneticMode) {
-        onPhoneticModeChange(isPhoneticMode)
-    }
+    val isPhoneticMode = currentLayout.contains("abc", true) || (currentLayout.contains("→") && currentLayout.contains("\u0939"))
+    LaunchedEffect(isPhoneticMode) { onPhoneticModeChange(isPhoneticMode) }
 
     LaunchedEffect(translationInput, sourceLang, targetLang) {
         if (translationInput.isNotEmpty()) {
-            delay(250) // Reduced debounce for real-time responsiveness
+            delay(250)
             translationResult = translationManager.translateSync(translationInput)
-            // Update composing text in the target editor simultaneously
             DeshKeyboardService.instance?.currentInputConnection?.setComposingText(translationResult, 1)
         } else {
             translationResult = ""
-            // Clear composing text if translation input is empty
             DeshKeyboardService.instance?.currentInputConnection?.setComposingText("", 1)
         }
     }
     LaunchedEffect(sourceLang, targetLang) {
-        translationManager.setLanguages(sourceLang, targetLang) { _ ->
-            // Model downloaded callback
-        }
+        translationManager.setLanguages(sourceLang, targetLang) { _ -> }
     }
-    val keyPos = remember { mutableMapOf<String, Rect>() }
 
+    val keyPos    = remember { mutableMapOf<String, Rect>() }
+    val keyCoords = remember { mutableMapOf<String, LayoutCoordinates>() }
+
+    LaunchedEffect(currentLayout) {
+        keyPos.clear()
+        keyCoords.clear()
+        glideManager.updateKeyPositions(keyPos)
+    }
 
     val triggerFeedback = { key: String ->
         if (settings.vibrateOnKey) {
@@ -212,7 +235,7 @@ fun DeshKeyboardUIScreen(
             }
         }
         if (settings.soundOnKey) {
-            val sound = when(key) {
+            val sound = when (key) {
                 " " -> AudioManager.FX_KEYPRESS_SPACEBAR
                 "DEL" -> AudioManager.FX_KEYPRESS_DELETE
                 "ENTER" -> AudioManager.FX_KEYPRESS_RETURN
@@ -221,6 +244,7 @@ fun DeshKeyboardUIScreen(
             audioManager.playSoundEffect(sound, settings.keypressSoundVolume)
         }
     }
+
     val cycleLayout = {
         val next = when {
             currentLayout.contains("abc", true) -> "English"
@@ -229,8 +253,10 @@ fun DeshKeyboardUIScreen(
         }
         settings.selectedLayout = next; currentLayout = next
     }
+
+    // ── SharedPreferences listener + SharedState callback registration ────────
     DisposableEffect(Unit) {
-        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p: android.content.SharedPreferences?, key: String? ->
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
             if (key == "selected_layout") currentLayout = p?.getString(key, "English") ?: "English"
             if (key == "selected_theme") selectedTheme = p?.getString(key, "Light") ?: "Light"
             if (key == "background_image_uri") themeUri = p?.getString(key, null)
@@ -247,68 +273,115 @@ fun DeshKeyboardUIScreen(
         }
         val p = context.getSharedPreferences("keyboard_settings", Context.MODE_PRIVATE)
         p.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { p.unregisterOnSharedPreferenceChangeListener(listener) }
+
+        // ── FIX: Only register SharedState callbacks when running as a real IME ──
+        //
+        // When previewThemeId != null the keyboard is rendered inside ThemeActivity
+        // (or any settings preview screen) — not as a real InputMethodService.
+        // In that context:
+        //   • onStartInputView is never called by the system, so onResetKeyboard
+        //     would never fire anyway — but registering it would overwrite any
+        //     real IME instance's callback, breaking the live keyboard.
+        //   • The preview keyboard should preserve its state (Emoji tab, theme
+        //     picker, etc.) across interactions — resetting it would make the
+        //     preview feel broken.
+        //
+        // When previewThemeId == null we are a real IME session. We register:
+        //   • onResetKeyboard → snaps keyboard back to main typing screen when
+        //     any field gains focus (standard IME behaviour, matches Gboard).
+        //   • onSelectionChanged → shows/hides the Cut/Copy/Paste toolbar.
+        if (!isPreviewMode) {
+            SharedState.onResetKeyboard = {
+                isEmoji = false
+                isSymbols = false
+                isGridMenu = false
+                isNumberPad = false
+                activeFeature = "Main"
+                isShiftActive = false
+                isCapsLock = false
+            }
+
+            SharedState.onSelectionChanged = { selected ->
+                hasSelection = selected
+            }
+        }
+
+        onDispose {
+            p.unregisterOnSharedPreferenceChangeListener(listener)
+            // Only clear the callbacks we registered. If we are in preview mode
+            // we never set them, so we must not clear them (another real IME
+            // instance might own them).
+            if (!isPreviewMode) {
+                SharedState.onResetKeyboard = null
+                SharedState.onSelectionChanged = null
+            }
+        }
     }
+
     val isDark = currentTheme.id.contains("dark", true) || currentTheme.id.contains("neon", true)
 
-    val themeBgColor = if (isHighContrastEnabled) {
-        Color(0xFF12131A)
-    } else {
-        currentTheme.colors.mainBg.toComposeColor()
-    }
+    val themeBgColor = if (isHighContrastEnabled) Color(0xFF12131A)
+    else currentTheme.colors.mainBg.toComposeColor()
 
-    val themeKeyColor = if (isHighContrastEnabled) {
-        Color(0xFF2D303D)
-    } else {
-        currentTheme.colors.keyBg.toComposeColor()
-    }
+    val themeKeyColor = if (isHighContrastEnabled) Color(0xFF2D303D)
+    else currentTheme.colors.keyBg.toComposeColor()
 
     val themeFuncKeyColor = if (isHighContrastEnabled) {
         if (highContrastThemeOption == 0) Color(0xFFFFD54F) else Color(0xFF00E5FF)
-    } else {
-        currentTheme.colors.funcKeyBg.toComposeColor()
-    }
+    } else currentTheme.colors.funcKeyBg.toComposeColor()
 
-    val textColor = if (isHighContrastEnabled) {
-        Color.White
-    } else {
-        currentTheme.colors.keyText.toComposeColor()
-    }
+    val textColor = if (isHighContrastEnabled) Color.White
+    else currentTheme.colors.keyText.toComposeColor()
 
-    val themeFuncKeyTextColor = if (isHighContrastEnabled) {
-        Color.Black
-    } else {
-        textColor
-    }
+    val themeFuncKeyTextColor = if (isHighContrastEnabled) Color.Black else textColor
 
-    val activeRipples = remember { mutableStateListOf<RippleData>() }
+    val activeRipples  = remember { mutableStateListOf<RippleData>() }
     val coroutineScope = rememberCoroutineScope()
 
-    Box(modifier = Modifier.fillMaxWidth().background(themeBgColor).pointerInput(enableRgbWave) {
-        if (!enableRgbWave) return@pointerInput
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val downChanges = event.changes.filter { it.pressed && !it.previousPressed }
-                for (change in downChanges) {
-                    val offset = change.position
-                    val rgbThemes = listOf("rgb_mechanical", "cyberpunk", "aurora", "quantum_flux", "holographic_prism", "synthwave", "electric_storm", "bio_organic", "lava_inferno", "ice_crystal", "black_hole", "neural_network", "liquid_metal", "matrix", "galaxy")
-                    val isRGB = currentTheme.id in rgbThemes
-                    val rippleColor = if (isRGB) Color.Transparent else (currentTheme.effects?.glowColor?.toComposeColor() ?: currentTheme.colors.accentColor.toComposeColor())
+    val isTypingRecently = remember { mutableStateOf(false) }
+    LaunchedEffect(lastTypedKey) {
+        if (lastTypedKey.isNotEmpty()) {
+            isTypingRecently.value = true
+            delay(1200)
+            isTypingRecently.value = false
+        }
+    }
 
-                    val ripple = RippleData(offset, rippleColor, isRGB)
-                    activeRipples.add(ripple)
-                    coroutineScope.launch {
-                        ripple.progress.animateTo(
-                            targetValue = 1f,
-                            animationSpec = tween(durationMillis = 800, easing = FastOutSlowInEasing)
+    Box(modifier = Modifier
+        .fillMaxWidth()
+        .background(themeBgColor)
+        .pointerInput(enableRgbWave) {
+            if (!enableRgbWave) return@pointerInput
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val downChanges = event.changes.filter { it.pressed && !it.previousPressed }
+                    for (change in downChanges) {
+                        val offset = change.position
+                        val rgbThemes = listOf(
+                            "rgb_mechanical", "cyberpunk", "aurora", "quantum_flux",
+                            "holographic_prism", "synthwave", "electric_storm", "bio_organic",
+                            "lava_inferno", "ice_crystal", "black_hole", "neural_network",
+                            "liquid_metal", "matrix", "galaxy"
                         )
-                        activeRipples.remove(ripple)
+                        val isRGB = currentTheme.id in rgbThemes
+                        val rippleColor = if (isRGB) Color.Transparent
+                        else (currentTheme.effects?.glowColor?.toComposeColor()
+                            ?: currentTheme.colors.accentColor.toComposeColor())
+                        val ripple = RippleData(offset, rippleColor, isRGB)
+                        activeRipples.add(ripple)
+                        coroutineScope.launch {
+                            ripple.progress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 800, easing = FastOutSlowInEasing)
+                            )
+                            activeRipples.remove(ripple)
+                        }
                     }
                 }
             }
         }
-    }) {
+    ) {
         if (themeUri != null) {
             AsyncImage(
                 model = themeUri,
@@ -318,16 +391,21 @@ fun DeshKeyboardUIScreen(
                 alpha = 0.8f
             )
         }
+
         val columnModifier = Modifier.fillMaxWidth().then(
             if (themeUri != null) Modifier.background(Color.Transparent)
             else if (currentTheme.background?.isGradient == true) {
-                val colors = currentTheme.background.gradientColors?.map { it.toComposeColor() } ?: listOf(themeBgColor, themeBgColor)
+                val colors = currentTheme.background.gradientColors?.map { it.toComposeColor() }
+                    ?: listOf(themeBgColor, themeBgColor)
                 val infiniteTransition = rememberInfiniteTransition(label = "bg_gradient")
                 val offset by infiniteTransition.animateFloat(
                     initialValue = 0f,
                     targetValue = 1000f,
                     animationSpec = infiniteRepeatable(
-                        animation = tween(8000, easing = LinearEasing),
+                        animation = if (isTypingRecently.value)
+                            tween(1, easing = LinearEasing)
+                        else
+                            tween(8000, easing = LinearEasing),
                         repeatMode = RepeatMode.Reverse
                     ),
                     label = "bg_offset"
@@ -339,22 +417,21 @@ fun DeshKeyboardUIScreen(
                         end = Offset(1000f, 1000f - offset)
                     )
                 )
-            }
-            else Modifier.background(themeBgColor)
+            } else Modifier.background(themeBgColor)
         )
-        // ✅ Provide heightScale once here — every GboardKey/GboardFuncKey anywhere in the
-        // tree reads LocalKeyHeight.current instead of registering their own SharedPrefs listener.
-        // This replaces ~30 individual listeners with a single source of truth.
-        CompositionLocalProvider(LocalKeyHeight provides remember(heightScale) { (44 * heightScale).dp }) {
+
+        CompositionLocalProvider(
+            LocalKeyHeight provides remember(heightScale) { (44 * heightScale).dp },
+            LocalKeyHeightScale provides heightScale
+        ) {
             Column(modifier = columnModifier, verticalArrangement = Arrangement.spacedBy(0.dp)) {
+
                 val safeOnKeyPress = { text: String ->
                     if (isTextStickerActive) {
-                        // Route text to sticker preview instead of input field
                         textStickerViewModel.inputText += text
                     } else {
                         onKeyPress(text)
                     }
-                    // Track last typed key for auto-capitalize after sentence-ending punctuation
                     lastTypedKey = text
                 }
                 val stickerAwareDelete = {
@@ -370,7 +447,6 @@ fun DeshKeyboardUIScreen(
                     } else {
                         onSpace()
                     }
-                    // Auto-capitalize only after sentence-ending punctuation (. ! ?) + space
                     if (!isCapsLock && (lastTypedKey == "." || lastTypedKey == "!" || lastTypedKey == "?")) {
                         isShiftActive = true
                     }
@@ -378,7 +454,6 @@ fun DeshKeyboardUIScreen(
                 }
                 val stickerAwareEnter = {
                     if (isTextStickerActive && textStickerViewModel.inputText.isNotEmpty()) {
-                        // Enter sends the sticker
                         textStickerViewModel.createTextSticker(context) { uri ->
                             onCommitContent(uri, "Desh Sticker", "image/png")
                         }
@@ -386,7 +461,7 @@ fun DeshKeyboardUIScreen(
                         onEnter()
                     }
                 }
-                // Stickers are now integrated into GboardDynamicHeader
+
                 val promotedApps = promotedViewModel.getPromotedSuggestions()
                 if (promotedApps.isNotEmpty()) {
                     PromotedSuggestionsBar(
@@ -407,13 +482,24 @@ fun DeshKeyboardUIScreen(
                     isGridActive = isGridMenu,
                     isVoiceActive = activeFeature == "Voice" && voiceViewModel.voiceState == STTState.LISTENING,
                     onGridToggle = { isGridMenu = !isGridMenu },
-                    onStickers = { activeFeature = "Stickers"; isGridMenu = false; isEmoji = false; isSymbols = false; isNumberPad = false },
-                    onStickerClick = { uri ->
-                        onCommitContent(uri, "Desh Sticker", "image/png")
+                    onStickers = {
+                        activeFeature = "Stickers"; isGridMenu = false
+                        isEmoji = false; isSymbols = false; isNumberPad = false
                     },
-                    onClipboard = { activeFeature = "Clipboard"; isGridMenu = false; isEmoji = false; isSymbols = false; isNumberPad = false },
-                    onTranslate = { activeFeature = "Translate"; isGridMenu = false; isEmoji = false; isSymbols = false; isNumberPad = false },
-                    onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+                    onStickerClick = { uri -> onCommitContent(uri, "Desh Sticker", "image/png") },
+                    onClipboard = {
+                        activeFeature = "Clipboard"; isGridMenu = false
+                        isEmoji = false; isSymbols = false; isNumberPad = false
+                    },
+                    onTranslate = {
+                        activeFeature = "Translate"; isGridMenu = false
+                        isEmoji = false; isSymbols = false; isNumberPad = false
+                    },
+                    onSettings = {
+                        context.startActivity(
+                            Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    },
                     fontViewModel = fontViewModel,
                     textStickerViewModel = textStickerViewModel,
                     isTextStickerActive = isTextStickerActive,
@@ -422,40 +508,37 @@ fun DeshKeyboardUIScreen(
                         if (activeFeature != "Voice") {
                             activeFeature = "Voice"
                             voiceViewModel.isVoiceVisible = true
-                            isGridMenu = false
-                            isEmoji = false
-                            isSymbols = false
-                            isNumberPad = false
+                            isGridMenu = false; isEmoji = false; isSymbols = false; isNumberPad = false
                         }
                         onMicClick()
                     },
-                    themeBgColor = if (themeUri != null || currentTheme.background?.isGradient == true) Color.Transparent else themeBgColor
+                    themeBgColor = if (themeUri != null || currentTheme.background?.isGradient == true)
+                        Color.Transparent else themeBgColor,
+                    hasSelection = hasSelection,
+                    onCut = onCut,
+                    onCopy = onCopy,
+                    onPaste = onPaste,
+                    onSelectAll = onSelectAll,
+                    onClearSelection = onClearSelection
                 )
 
-                // Font selection strip
                 AnimatedVisibility(
                     visible = fontViewModel.isFontStripVisible && !isGridMenu && suggestions.isEmpty(),
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut()
-                ) {
-                    FontSelectionStrip(fontViewModel, textColor)
-                }
+                ) { FontSelectionStrip(fontViewModel, textColor) }
 
-                // Sticker Design selection strip
                 AnimatedVisibility(
                     visible = isTextStickerActive && !isGridMenu,
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut()
-                ) {
-                    StickerDesignStrip(textStickerViewModel, textColor)
-                }
+                ) { StickerDesignStrip(textStickerViewModel, textColor) }
 
-
-                // Hide Emoji Row when an active sub-feature is being used to save space
                 if (activeFeature == "Main" && !isGridMenu && !isNumberPad && !isEmoji && !isSymbols) {
                     if (showEmojiRow) {
                         QuickEmojiRow(textColor, onKeyPress, onMoreEmoji = {
-                            isEmoji = true; isSymbols = false; isGridMenu = false; isNumberPad = false; activeFeature = "Main"
+                            isEmoji = true; isSymbols = false; isGridMenu = false
+                            isNumberPad = false; activeFeature = "Main"
                         })
                         Spacer(modifier = Modifier.height(4.dp))
                     }
@@ -484,23 +567,26 @@ fun DeshKeyboardUIScreen(
 
                 val stableKeyboardBodyHeight = remember(currentLayoutHeight, showEmojiRow, showNumberRow, heightScale) {
                     var height = currentLayoutHeight
-                    if (showEmojiRow) {
-                        height += 50.dp
-                    }
-                    if (showNumberRow) {
-                        height += (44 * heightScale + 4).dp
-                    }
+                    if (showEmojiRow) height += 50.dp
+                    if (showNumberRow) height += (44 * heightScale + 4).dp
                     height
                 }
 
-                val isRowsVisible = activeFeature == "Main" && !isGridMenu && !isNumberPad && !isEmoji && !isSymbols
-                val isToolActive = (activeFeature != "Main" && activeFeature != "TextStickers") || isGridMenu || isEmoji
-                val boxHeight = if (isToolActive) {
-                    (280 * heightScale).dp
-                } else {
-                    if (isRowsVisible) currentLayoutHeight else stableKeyboardBodyHeight
-                }
+                val isRowsVisible  = activeFeature == "Main" && !isGridMenu && !isNumberPad && !isEmoji && !isSymbols
+                val isToolActive   = (activeFeature != "Main" && activeFeature != "TextStickers") || isGridMenu || isEmoji
+                val boxHeight = if (isToolActive) (280 * heightScale).dp
+                else if (isRowsVisible) currentLayoutHeight
+                else stableKeyboardBodyHeight
+
                 val pseudoHeightScale = remember(boxHeight) { boxHeight.value / 280f }
+
+                var keyPositionsDirty by remember { mutableStateOf(false) }
+                LaunchedEffect(keyPositionsDirty) {
+                    if (keyPositionsDirty) {
+                        keyPositionsDirty = false
+                        glideManager.updateKeyPositions(keyPos)
+                    }
+                }
 
                 Box(
                     modifier = Modifier
@@ -508,10 +594,62 @@ fun DeshKeyboardUIScreen(
                         .height(boxHeight)
                 ) {
                     val boxCoords = remember { mutableStateOf<LayoutCoordinates?>(null) }
+
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .onGloballyPositioned { boxCoords.value = it }
+                            .onGloballyPositioned { coords ->
+                                boxCoords.value = coords
+                                if (coords.isAttached) {
+                                    keyCoords.filterValues { it.isAttached }.forEach { (t, c) ->
+                                        keyPos[t] = coords.localBoundingBoxOf(c)
+                                    }
+                                    keyPositionsDirty = true
+                                }
+                            }
+                            .then(
+                                if (isGlideEnabled
+                                    && !isGridMenu && !isEmoji && !isSymbols
+                                    && !isNumberPad && activeFeature == "Main"
+                                ) {
+                                    Modifier.pointerInput(isGlideEnabled, activeFeature, isGridMenu, isEmoji, isSymbols, isNumberPad) {
+                                        detectDragGestures(
+                                            onDragStart = { offset ->
+                                                glidePoints.clear()
+                                                glidePoints.add(offset)
+                                                glideManager.startGlide(offset)
+                                                isGliding = true
+                                            },
+                                            onDrag = { change, _ ->
+                                                change.consume()
+                                                glidePoints.add(change.position)
+                                                glideManager.addPoint(change.position)
+                                            },
+                                            onDragEnd = {
+                                                isGliding = false
+                                                val candidates = glideManager.finishGlide(5)
+                                                if (candidates.isNotEmpty()) {
+                                                    onKeyPress(candidates.first())
+                                                    onSpace()
+                                                }
+                                                glideManager.clearPath()
+                                                coroutineScope.launch {
+                                                    delay(420)
+                                                    glidePoints.clear()
+                                                }
+                                            },
+                                            onDragCancel = {
+                                                isGliding = false
+                                                glideManager.clearPath()
+                                                coroutineScope.launch {
+                                                    delay(420)
+                                                    glidePoints.clear()
+                                                }
+                                            }
+                                        )
+                                    }
+                                } else Modifier
+                            )
                     ) {
                         AnimatedContent(
                             targetState = when {
@@ -530,10 +668,9 @@ fun DeshKeyboardUIScreen(
                                 else -> currentLayout
                             },
                             transitionSpec = {
-                                // Ultra-smooth: crossfade only, no slide to prevent layout jank
                                 fadeIn(tween(80, easing = LinearOutSlowInEasing)).togetherWith(
                                     fadeOut(tween(60))
-                                ).using(SizeTransform(clip = true))
+                                )
                             },
                             label = "keyboard_context"
                         ) { state ->
@@ -561,14 +698,10 @@ fun DeshKeyboardUIScreen(
                                     textColor = textColor,
                                     themeBgColor = themeBgColor,
                                     onKeyPress = { k ->
-                                        if (k == "\b") {
-                                            if (translationInput.isNotEmpty()) {
-                                                translationInput = translationInput.dropLast(1)
-                                            }
-                                        } else if (k == "CLEAR") {
-                                            translationInput = ""
-                                        } else {
-                                            translationInput += k
+                                        when (k) {
+                                            "\b" -> if (translationInput.isNotEmpty()) translationInput = translationInput.dropLast(1)
+                                            "CLEAR" -> translationInput = ""
+                                            else -> translationInput += k
                                         }
                                     },
                                     heightScale = heightScale,
@@ -577,30 +710,25 @@ fun DeshKeyboardUIScreen(
                                     showBorders = showKeyBorders,
                                     onFeedback = triggerFeedback,
                                     onNavigateFeature = { feature ->
-                                        isGridMenu = false
-                                        isEmoji = false
-                                        isSymbols = false
-                                        isNumberPad = false
-                                        if (feature == "Grid") {
-                                            isGridMenu = true
-                                            activeFeature = "Main"
-                                        } else if (feature == "Emoji") {
-                                            isEmoji = true
-                                            activeFeature = "Main"
-                                        } else if (feature == "Voice") {
-                                            activeFeature = "Voice"
-                                            voiceViewModel.isVoiceVisible = true
-                                            onMicClick()
-                                        } else {
-                                            activeFeature = feature
+                                        isGridMenu = false; isEmoji = false
+                                        isSymbols = false; isNumberPad = false
+                                        when (feature) {
+                                            "Grid" -> { isGridMenu = true; activeFeature = "Main" }
+                                            "Emoji" -> { isEmoji = true; activeFeature = "Main" }
+                                            "Voice" -> {
+                                                activeFeature = "Voice"
+                                                voiceViewModel.isVoiceVisible = true
+                                                onMicClick()
+                                            }
+                                            else -> activeFeature = feature
                                         }
                                     },
                                     keyboardHeight = boxHeight
                                 )
+
                                 "Stickers" -> StickerKeyboard(
                                     textColor = textColor,
-                                    onStickerClick = { uri, desc, id ->
-                                        // Prevent double-send: switch back to Main FIRST, then commit
+                                    onStickerClick = { uri, desc, _ ->
                                         activeFeature = "Main"
                                         onCommitContent(uri, desc, "image/webp")
                                     },
@@ -610,9 +738,19 @@ fun DeshKeyboardUIScreen(
                                     funcKeyColor = themeFuncKeyColor,
                                     heightScale = pseudoHeightScale
                                 )
+
                                 "TextStickers" -> {
                                     when (currentLayout) {
-                                        "\u0905\u0915\u094D\u0937\u0930" -> AksharKeyboard({ txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) }, stickerAwareDelete, stickerAwareSpace, stickerAwareEnter, { isSymbols = true; isEmoji = false }, cycleLayout, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, { isEmoji = true; isSymbols = false }, showBorders = showKeyBorders, fontViewModel = fontViewModel, funcKeyTextColor = themeFuncKeyTextColor)
+                                        "\u0905\u0915\u094D\u0937\u0930" -> AksharKeyboard(
+                                            { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
+                                            stickerAwareDelete, stickerAwareSpace, stickerAwareEnter,
+                                            { isSymbols = true; isEmoji = false }, cycleLayout,
+                                            themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback,
+                                            { isEmoji = true; isSymbols = false },
+                                            showBorders = showKeyBorders, fontViewModel = fontViewModel,
+                                            funcKeyTextColor = themeFuncKeyTextColor,
+                                            imeAction = imeAction
+                                        )
                                         else -> EnglishKeyboard(
                                             onKeyPress = { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
                                             isShiftActive = isShiftActive,
@@ -630,31 +768,33 @@ fun DeshKeyboardUIScreen(
                                             showBorders = showKeyBorders,
                                             fontViewModel = fontViewModel,
                                             funcKeyTextColor = themeFuncKeyTextColor,
-                                            currentLayout = currentLayout
+                                            currentLayout = currentLayout,
+                                            imeAction = imeAction
                                         )
                                     }
                                 }
+
                                 "Grid" -> GridMenuKeyboard(
                                     onSectionSelect = { section ->
-                                        isGridMenu = false
-                                        isEmoji = false
-                                        isSymbols = false
-                                        isNumberPad = false
+                                        isGridMenu = false; isEmoji = false
+                                        isSymbols = false; isNumberPad = false
                                         onTextStickerToggle(false)
-
-                                        when(section) {
-                                            "Emoji" -> { isEmoji = true }
-                                            "Number Pad" -> { isNumberPad = true }
-                                            "Themes" -> { activeFeature = "Themes" }
-                                            "Location" -> { onShareLocationClick() }
-                                            "GIF" -> { activeFeature = "GIF" }
-                                            "Stickers" -> { activeFeature = "Stickers" }
-                                            "Clipboard" -> { activeFeature = "Clipboard" }
-                                            "Text Sticker" -> { onTextStickerToggle(true) }
-                                            "Translate" -> { activeFeature = section }
-                                            "Shayari" -> { activeFeature = "Shayari" }
-                                            "Jokes" -> { activeFeature = "Jokes" }
-                                            "Settings" -> { context.startActivity(Intent(context, com.uj.desh.ui.activities.SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                        when (section) {
+                                            "Emoji" -> isEmoji = true
+                                            "Number Pad" -> isNumberPad = true
+                                            "Themes" -> activeFeature = "Themes"
+                                            "Location" -> onShareLocationClick()
+                                            "GIF" -> activeFeature = "GIF"
+                                            "Stickers" -> activeFeature = "Stickers"
+                                            "Clipboard" -> activeFeature = "Clipboard"
+                                            "Text Sticker" -> onTextStickerToggle(true)
+                                            "Translate" -> activeFeature = section
+                                            "Shayari" -> activeFeature = "Shayari"
+                                            "Jokes" -> activeFeature = "Jokes"
+                                            "Settings" -> context.startActivity(
+                                                Intent(context, SettingsActivity::class.java)
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
                                         }
                                     },
                                     onLayoutSelect = { layout ->
@@ -668,18 +808,16 @@ fun DeshKeyboardUIScreen(
                                     themeBgColor = themeBgColor,
                                     themeKeyColor = themeKeyColor
                                 )
+
                                 "Voice" -> VoiceRow(
                                     voiceViewModel = voiceViewModel,
                                     textColor = textColor,
                                     onToggle = { onMicClick() },
                                     onDelete = stickerAwareDelete,
                                     onExit = {
-                                        if (voiceViewModel.voiceState == STTState.LISTENING) {
-                                            onMicClick()
-                                        }
+                                        if (voiceViewModel.voiceState == STTState.LISTENING) onMicClick()
                                         activeFeature = "Main"
                                         voiceViewModel.isVoiceVisible = false
-                                        // Fallback to English if we were in pure Voice mode
                                         if (currentLayout.contains("Voice", true)) {
                                             currentLayout = "English"
                                             settings.selectedLayout = "English"
@@ -687,6 +825,7 @@ fun DeshKeyboardUIScreen(
                                     },
                                     heightScale = pseudoHeightScale
                                 )
+
                                 "NumberPad" -> NumberPadKeyboard(
                                     onKeyPress = onKeyPress,
                                     onDelete = stickerAwareDelete,
@@ -698,11 +837,13 @@ fun DeshKeyboardUIScreen(
                                     onFeedback = { triggerFeedback("") },
                                     showBorders = showKeyBorders,
                                     heightScale = pseudoHeightScale
+                                ,
+                                     imeAction = imeAction
                                 )
+
                                 "GIFs" -> GifKeyboard(
                                     textColor = textColor,
                                     onItemClick = { uri, desc ->
-                                        // Prevent double-send: switch back to Main FIRST, then commit
                                         activeFeature = "Main"
                                         onCommitContent(uri, desc, "image/gif")
                                     },
@@ -711,14 +852,21 @@ fun DeshKeyboardUIScreen(
                                     onCreateGif = onCreateGifClick,
                                     heightScale = pseudoHeightScale
                                 )
+
                                 "ThemePicker" -> ThemePickerKeyboard(
                                     themeManager = themeManager,
                                     onBack = { activeFeature = "Main" },
-                                    onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+                                    onSettings = {
+                                        context.startActivity(
+                                            Intent(context, SettingsActivity::class.java)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    },
                                     textColor = textColor,
                                     currentThemeId = currentTheme.id,
                                     heightScale = pseudoHeightScale
                                 )
+
                                 "Clipboard" -> ClipboardKeyboard(
                                     textColor = textColor,
                                     onItemClick = { safeOnKeyPress(it); activeFeature = "Main" },
@@ -729,6 +877,7 @@ fun DeshKeyboardUIScreen(
                                     heightScale = pseudoHeightScale,
                                     keyboardHeight = boxHeight
                                 )
+
                                 "Emoji" -> EmojiKeyboard(
                                     onEmojiPress = safeOnKeyPress,
                                     onDelete = stickerAwareDelete,
@@ -740,6 +889,7 @@ fun DeshKeyboardUIScreen(
                                     recentViewModel = recentEmojiViewModel,
                                     heightScale = pseudoHeightScale
                                 )
+
                                 "Shayari" -> ShayariKeyboard(
                                     onShayariClick = { safeOnKeyPress(it); activeFeature = "Main" },
                                     onBack = { activeFeature = "Main" },
@@ -747,6 +897,7 @@ fun DeshKeyboardUIScreen(
                                     viewModel = shayariViewModel,
                                     heightScale = pseudoHeightScale
                                 )
+
                                 "Jokes" -> JokesKeyboard(
                                     onJokeClick = { safeOnKeyPress(it); activeFeature = "Main" },
                                     onBack = { activeFeature = "Main" },
@@ -754,14 +905,23 @@ fun DeshKeyboardUIScreen(
                                     viewModel = jokesViewModel,
                                     heightScale = pseudoHeightScale
                                 )
-                                "Symbols" -> SymbolsKeyboard(safeOnKeyPress, stickerAwareDelete, stickerAwareSpace, { isSymbols = false }, themeKeyColor, textColor, themeFuncKeyColor, triggerFeedback, showBorders = showKeyBorders)
+
+                                "Symbols" -> SymbolsKeyboard(
+                                    safeOnKeyPress, stickerAwareDelete, stickerAwareSpace,
+                                    { isSymbols = false }, themeKeyColor, textColor,
+                                    themeFuncKeyColor, triggerFeedback, showBorders = showKeyBorders
+                                )
+
                                 else -> {
                                     when {
                                         state.contains("Handwriting", true) -> HandwritingKeyboard(
                                             onDelete = stickerAwareDelete,
                                             onSpace = stickerAwareSpace,
                                             onEnter = stickerAwareEnter,
-                                            onABC = { settings.selectedLayout = "English"; currentLayout = "English" },
+                                            onABC = {
+                                                settings.selectedLayout = "English"
+                                                currentLayout = "English"
+                                            },
                                             manager = handwritingManager,
                                             onResult = { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
                                             themeKeyColor = themeKeyColor,
@@ -769,9 +929,23 @@ fun DeshKeyboardUIScreen(
                                             themeFuncKeyColor = themeFuncKeyColor,
                                             onFeedback = { triggerFeedback("") },
                                             fontViewModel = fontViewModel,
-                                            heightScale = pseudoHeightScale
+                                            heightScale = pseudoHeightScale,
                                         )
-                                        state.contains("\u0905\u0915\u094D\u0937\u0930", true) -> AksharKeyboard({ txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) }, stickerAwareDelete, stickerAwareSpace, stickerAwareEnter, { isSymbols = true; isEmoji = false }, cycleLayout, themeKeyColor, textColor, themeFuncKeyColor, { k -> triggerFeedback(k) }, { isEmoji = true; isSymbols = false }, showBorders = showKeyBorders, fontViewModel = fontViewModel, funcKeyTextColor = themeFuncKeyTextColor)
+
+                                        state.contains("\u0905\u0915\u094D\u0937\u0930", true) ->
+                                            AksharKeyboard(
+                                                { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
+                                                stickerAwareDelete, stickerAwareSpace, stickerAwareEnter,
+                                                { isSymbols = true; isEmoji = false }, cycleLayout,
+                                                themeKeyColor, textColor, themeFuncKeyColor,
+                                                { k -> triggerFeedback(k) },
+                                                { isEmoji = true; isSymbols = false },
+                                                showBorders = showKeyBorders, fontViewModel = fontViewModel,
+                                                funcKeyTextColor = themeFuncKeyTextColor
+                                            ,
+                                                 imeAction = imeAction
+                                            )
+
                                         state.contains("English", true) -> EnglishKeyboard(
                                             onKeyPress = { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
                                             isShiftActive = isShiftActive || isCapsLock,
@@ -783,8 +957,7 @@ fun DeshKeyboardUIScreen(
                                                     isShiftActive = isCapsLock
                                                 } else {
                                                     if (isCapsLock && isExplicit) {
-                                                        isCapsLock = false
-                                                        isShiftActive = false
+                                                        isCapsLock = false; isShiftActive = false
                                                     } else if (!isCapsLock) {
                                                         isShiftActive = active
                                                     }
@@ -801,19 +974,27 @@ fun DeshKeyboardUIScreen(
                                             funcKeyColor = themeFuncKeyColor,
                                             onFeedback = triggerFeedback,
                                             onPos = { t, c ->
-                                                boxCoords.value?.let { parent ->
-                                                    val rect = parent.localBoundingBoxOf(c)
-                                                    keyPos[t] = rect
+                                                if (c.isAttached) {
+                                                    keyCoords[t] = c
+                                                    boxCoords.value?.let { parent ->
+                                                        if (parent.isAttached) {
+                                                            keyPos[t] = parent.localBoundingBoxOf(c)
+                                                            keyPositionsDirty = true
+                                                        }
+                                                    }
                                                 }
                                             },
+                                            isGlideActive = isGlideEnabled,
                                             onEmoji = { isEmoji = true; isSymbols = false },
                                             showBorders = showKeyBorders,
                                             fontViewModel = fontViewModel,
                                             glowColor = currentTheme.effects?.glowColor?.toComposeColor(),
                                             lottieAsset = currentTheme.effects?.lottieAsset,
                                             funcKeyTextColor = themeFuncKeyTextColor,
-                                            currentLayout = currentLayout
+                                            currentLayout = currentLayout,
+                                            imeAction = imeAction
                                         )
+
                                         else -> HindiKeyboard(
                                             onKeyPress = { txt -> safeOnKeyPress(fontViewModel.applyFont(txt)) },
                                             isShiftActive = isShiftActive || isCapsLock,
@@ -825,8 +1006,7 @@ fun DeshKeyboardUIScreen(
                                                     isShiftActive = isCapsLock
                                                 } else {
                                                     if (isCapsLock && isExplicit) {
-                                                        isCapsLock = false
-                                                        isShiftActive = false
+                                                        isCapsLock = false; isShiftActive = false
                                                     } else if (!isCapsLock) {
                                                         isShiftActive = active
                                                     }
@@ -843,41 +1023,56 @@ fun DeshKeyboardUIScreen(
                                             funcKeyColor = themeFuncKeyColor,
                                             onFeedback = triggerFeedback,
                                             onPos = { t, c ->
-                                                boxCoords.value?.let { parent ->
-                                                    val rect = parent.localBoundingBoxOf(c)
-                                                    keyPos[t] = rect
+                                                if (c.isAttached) {
+                                                    keyCoords[t] = c
+                                                    boxCoords.value?.let { parent ->
+                                                        if (parent.isAttached) {
+                                                            keyPos[t] = parent.localBoundingBoxOf(c)
+                                                            keyPositionsDirty = true
+                                                        }
+                                                    }
                                                 }
                                             },
+                                            isGlideActive = isGlideEnabled,
                                             onEmoji = { isEmoji = true; isSymbols = false },
                                             showBorders = showKeyBorders,
                                             fontViewModel = fontViewModel,
                                             glowColor = currentTheme.effects?.glowColor?.toComposeColor(),
                                             lottieAsset = currentTheme.effects?.lottieAsset,
                                             funcKeyTextColor = themeFuncKeyTextColor,
-                                            currentLayout = currentLayout
+                                            currentLayout = currentLayout,
+                                            imeAction = imeAction
                                         )
                                     }
                                 }
                             }
                         }
                     }
+
+                    if (isGlideEnabled && glidePoints.size > 1) {
+                        GlideTrailOverlay(
+                            points = glidePoints,
+                            isActive = isGliding,
+                            trailColor = currentTheme.effects?.glowColor?.toComposeColor()
+                                ?: Color(0xFF4DB6AC),
+                            modifier = Modifier.matchParentSize()
+                        )
+                    }
                 }
+
                 if (addBottomSpace) {
                     Spacer(modifier = Modifier.height((16 * bottomSpaceScale).dp))
                 }
-                // This spacer correctly handles the navigation bar gap without double-padding the features
                 Spacer(Modifier.navigationBarsPadding())
             }
-        } // end CompositionLocalProvider
+        }
 
-        // Full-keyboard Ripple / RGB Wave Overlay
         if (enableRgbWave && activeRipples.isNotEmpty()) {
             Canvas(modifier = Modifier.matchParentSize()) {
                 activeRipples.forEach { ripple ->
-                    val maxRadius = size.width * 1.5f // Expand beyond screen
+                    val maxRadius = size.width * 1.5f
                     val radius = maxRadius * ripple.progress.value
                     val baseAlpha = 1f - ripple.progress.value
-
                     val brush = if (ripple.isRGB) {
                         val c1 = currentTheme.colors.accentColor.toComposeColor()
                         val c2 = currentTheme.effects?.glowColor?.toComposeColor() ?: c1
@@ -901,11 +1096,7 @@ fun DeshKeyboardUIScreen(
                             radius = radius.coerceAtLeast(1f)
                         )
                     }
-                    drawCircle(
-                        brush = brush,
-                        radius = radius,
-                        center = ripple.offset
-                    )
+                    drawCircle(brush = brush, radius = radius, center = ripple.offset)
                 }
             }
         }
